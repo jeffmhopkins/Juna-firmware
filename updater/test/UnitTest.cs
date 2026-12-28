@@ -92,7 +92,7 @@ sealed class TestUi : IUi
 {
     public bool Cancel, Answer = true, Can = true; public int CancelAt = -1; public string LastStep = ""; public int Asked;
     public Func<SettingsLog, bool, bool> Edit;
-    public void Step(string t) { LastStep = t; }
+    public readonly List<Stage> Stages = new List<Stage>(); public void Step(Stage s, string t) { LastStep = t; if (Stages.Count == 0 || Stages[Stages.Count - 1] != s) Stages.Add(s); }
     public void Progress(int p) { if (CancelAt >= 0 && p >= CancelAt && Can) Cancel = true; }
     public void Log(string t) { }
     public void Front() { }
@@ -129,6 +129,7 @@ static class UnitTest
         ImageInfo i = Image.Inspect(yuna); Is(i.Kind == ImageKind.Maker && i.Version == "1.0.0" && !i.Menu, "maker image");
         i = Image.Inspect(juna); Is(i.Kind == ImageKind.Modified && i.Menu && !i.Babble, "juna image");
         i = Image.Inspect(babble); Is(i.Menu && i.Babble && i.Name == "Juna with Babble", "babble image");
+        Pictures();
         Is(Image.WhyNot(yuna) == null && Image.WhyNot(new byte[5000]) != null && Image.WhyNot(new byte[3]) != null && Image.WhyNot(new byte[0]) != null, "files");
         Is(Image.WhyNot(Image.PadTo(yuna, 1000000)) != null, "too large");
         var upd = new byte[512 + yuna.Length]; Array.Copy(yuna, 0, upd, 512, yuna.Length); Is(Image.WhyNot(upd).Contains("YUNA.UPD"), "card update file");
@@ -138,6 +139,7 @@ static class UnitTest
         var before = (byte[])c.Flash.Clone(); var u = new TestUi();
         string r = Make(c, u).Update(juna, "Juna");
         Is(r.StartsWith("Juna is installed and checked"), r); Is(Image.StartsWith(c.Flash, juna) && c.Started, "installed");
+        Is(string.Join(" ", u.Stages) == "Connect BackUp Install Check Restart", "the steps shown: " + string.Join(" ", u.Stages));
         Is(c.Order[c.Order.Count - 1] == 0x08000000, "first block written last");
         bool same = true; for (int k = 0xE0000; k < 0x200000; k++) same &= c.Flash[k] == before[k]; Is(same, "settings untouched");
         Is(Files() == 1 && Backups.All()[0].Info.Kind == ImageKind.Maker, "one backup");
@@ -252,6 +254,26 @@ static class UnitTest
                 u = new TestUi { Edit = delegate(SettingsLog s, bool b) { app = Show(s); return false; } }; Make(c, u).Settings(); Is(now.StartsWith(app + " upd"), prep + ": after the menu " + app + " / " + now);
             }
         }
+    }
+    // Every choice in the settings window has words that fit it and a picture that can be drawn.
+    static void Pictures()
+    {
+        var all = new Dictionary<string, string[]> {
+            { "Screen", new[] { "Juna (the face)", "Juna + subtitles (the face)", "Display", "Scope", "Screen off", "String lights" } }, { "Babble", new[] { "Off", "A lot", "Some", "A little" } },
+            { "Vibrato", new[] { "Off", "3 cents", "6 cents", "12 cents", "24 cents", "48 cents", "31 cents (set with the knob)" } }, { "Vibrato speed", new[] { "By voice", "3 Hz", "4 Hz", "5 Hz", "6 Hz", "7 Hz" } },
+            { "Glide", new[] { "Off", "15 ms", "30 ms", "60 ms", "120 ms", "240 ms", "77 ms (set with the knob)" } }, { "Glide style", new[] { "Connected", "Always" } }, { "Note tail", new[] { "Normal", "2x longer", "4x longer", "Half" } },
+            { "Clocked chord", new[] { "Arpeggio", "Together" } }, { "Power-on", new[] { "Singing", "Muted" } } };
+        using (var b = new System.Drawing.Bitmap(292, 180)) using (var g = System.Drawing.Graphics.FromImage(b))
+            foreach (var row in all)
+            {
+                var seen = new HashSet<string>();
+                for (int i = 0; i < row.Value.Length; i++)
+                {
+                    string[] t = Explained.Text(row.Key, i, row.Value[i]);
+                    Is(t.Length == 2 && t[0].Length > 20 && t[0].Length < 170 && t[1].Length > 10 && t[1].Length < 120 && seen.Add(t[1]), "words for " + row.Key + " " + row.Value[i]);
+                    try { Explained.Draw(g, row.Key, i, row.Value[i], "12 cents", "By voice"); Is(true, ""); } catch (Exception e) { Is(false, "picture of " + row.Key + " " + row.Value[i] + ": " + e.Message); }
+                }
+            }
     }
     static string Show(SettingsLog s) { return s.Screen + " " + BitConverter.ToString(s.Prefs); }
 }

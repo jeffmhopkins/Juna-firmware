@@ -10,9 +10,10 @@ using System.Threading;
 
 namespace JunaUpdater
 {
+    public enum Stage { Connect, Boot, BackUp, Read, Install, Check, Save, Restart }      // (in the order they happen)
     public interface IUi
     {
-        void Step(string text);                             // what is happening now
+        void Step(Stage at, string text);                   // what is happening now
         void Progress(int percent);                         // -1: unknown
         void Log(string text);
         void Cancellable(bool yes);                         // whether the Cancel button (and closing) is allowed right now
@@ -200,7 +201,7 @@ namespace JunaUpdater
         {
             return With(false, delegate(Dfu d)
             {
-                ui.Step("Reading Yuna's settings...");
+                ui.Step(Stage.Read, "Reading Yuna's settings...");
                 ui.Cancellable(true);
                 const int Head = 3 * Flash.Sector;          // enough for the firmware itself
                 byte[] fw = Read(d, Flash.Base, Head, 0, 60);
@@ -215,7 +216,7 @@ namespace JunaUpdater
                 SettingsLog s = SettingsLog.Read(b1, b2);
                 if (!ui.EditSettings(s, info.Babble)) return "Settings were not changed." + Restart(d, null);
                 ui.Cancellable(false);
-                ui.Step("Saving the settings...");
+                ui.Step(Stage.Save, "Saving the settings...");
                 uint at; bool erase;
                 byte[] rec = s.Append(out at, out erase);
                 if (erase) d.Erase(Flash.Log1);
@@ -253,11 +254,11 @@ namespace JunaUpdater
                 {
                     asked = true; missing = 0;
                     string why = SwitchToLoader(r[0], changesFirmware);
-                    if (why != null) ui.Step(why + " " + BootHelp);
+                    if (why != null) ui.Step(Stage.Boot, why + " " + BootHelp);
                     continue;
                 }
-                if (!asked && missing == 0) ui.Step("Waiting for Yuna. Connect her to this computer with a USB-C data cable.");
-                if (!asked && missing == 20) ui.Step("Still waiting for Yuna. Try another cable or USB port, because some cables only charge. If that does not help: " + BootHelp);
+                if (!asked && missing == 0) ui.Step(Stage.Connect, "Waiting for Yuna. Connect her to this computer with a USB-C data cable.");
+                if (!asked && missing == 20) ui.Step(Stage.Boot, "Still waiting for Yuna. Try another cable or USB port, because some cables only charge. If that does not help: " + BootHelp);
                 missing++;
                 Pause(500);
             }
@@ -268,7 +269,7 @@ namespace JunaUpdater
         bool cardChecked;
         string SwitchToLoader(Found f, bool changesFirmware)
         {
-            ui.Step("Yuna found. Switching her to update mode...");
+            ui.Step(Stage.Connect, "Yuna found. Switching her to update mode...");
             using (PrepareCard(changesFirmware))
             {
                 try
@@ -357,7 +358,7 @@ namespace JunaUpdater
 
         Dfu Loader(string id)
         {
-            ui.Step("Yuna is in update mode.");
+            ui.Step(Stage.Connect, "Yuna is in update mode.");
             Found f = null;
             for (int i = 0; i < 12; i++)                    // Windows may still be setting it up
             {
@@ -369,7 +370,7 @@ namespace JunaUpdater
             for (int tries = 0; f.Path == null; tries++)
             {
                 if (tries == 2) throw new UpdaterException("Windows could not set up its driver for Yuna's update mode. Unplug her, restart the computer and try again. Nothing was changed.");
-                ui.Step("Windows needs to set up its built-in USB driver, once. Choose Yes when it asks for permission. If you see no question, click the flashing shield in the taskbar.");
+                ui.Step(Stage.Connect, "Windows needs to set up its built-in USB driver, once. Choose Yes when it asks for permission. If you see no question, click the flashing shield in the taskbar.");
                 ui.Front();
                 try
                 {
@@ -427,7 +428,7 @@ namespace JunaUpdater
             ui.Cancellable(true);
             string unfinished = Marker.Get(serial);
             if (installing && unfinished == Marker.Unreadable && Repair()) return null;
-            ui.Step("Backing up the firmware that is on Yuna now...");
+            ui.Step(Stage.BackUp, "Backing up the firmware that is on Yuna now...");
             byte[] a, b;
             try
             {
@@ -496,7 +497,7 @@ namespace JunaUpdater
                 string wrong; bool last = false;
                 try
                 {
-                    ui.Step("Installing. Do not unplug Yuna.");
+                    ui.Step(Stage.Install, "Installing. Do not unplug Yuna.");
                     for (int s = 0; s < sectors; s++) { d.Erase(Flash.Base + (uint)(s * Flash.Sector)); ui.Progress(20 * (s + 1) / sectors); }
                     int len = RoundUp(image.Length, 1024);
                     for (int at = 0; at < len; at += 1024)
@@ -505,7 +506,7 @@ namespace JunaUpdater
                         if (!Image.AllFF(all, at + skip, 1024 - skip)) d.Write(Flash.Base + (uint)(at + skip), all, at + skip, 1024 - skip);
                         ui.Progress(20 + (int)(50L * at / len));
                     }
-                    ui.Step("Checking what was written. Do not unplug Yuna.");
+                    ui.Step(Stage.Check, "Checking what was written. Do not unplug Yuna.");
                     byte[] back = d.Read(Flash.Base, all.Length, delegate(int done) { ui.Progress(70 + (int)(30L * done / all.Length)); });
                     bool same = Image.AllFF(back, 0, Flash.Word);
                     for (int i = Flash.Word; i < all.Length && same; i++) same = back[i] == all[i];
@@ -536,7 +537,7 @@ namespace JunaUpdater
         {
             ui.Cancellable(false);
             startable = false; inLoader = false;
-            ui.Step("Restarting Yuna..."); ui.Progress(-1);
+            ui.Step(Stage.Restart, "Restarting Yuna..."); ui.Progress(-1);
             try { d.Leave(); } catch (UpdaterException) { }
             d.Dispose();
             const string Manual = " Unplug the USB cable and plug it in again to start her.";

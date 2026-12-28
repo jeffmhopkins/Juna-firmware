@@ -16,7 +16,8 @@ She normally switches to update mode by herself. If she does not, the program sa
 - **Update** saves the firmware that is on Yuna, installs Juna, compares every byte and restarts her.
 - **Restore** puts a backup back, or the maker's 1.0.0 rebuilt from source, or any firmware file.
 - **Back up only** changes nothing on Yuna.
-- **Start-up settings** changes what the SHH menu sets, as she starts with it. It needs Juna on her.
+- **Start-up settings** changes what the SHH menu sets, as she starts with it, with a picture and an explanation of every
+  choice. It needs Juna on her.
 
 Backups are in `Documents\Juna`, with a second copy in `%LOCALAPPDATA%\Juna\backups`. They are never overwritten. They hold the
 firmware, not the microSD card, so copy the card yourself. A `YUNA.UPD` file on the card is renamed, because it could replace
@@ -37,5 +38,9 @@ the new firmware. `Documents\Juna\updater-log.txt` says what the program did.
   against the firmware's own `settings.c`. It needs a checkout with the SHH menu: `FW=<folder> test/run.sh`.
 - `test/e2e.py`: the program itself on Windows, clicked through, against `test/fake_yuna.py`, a simulated Yuna on a USB port in
   software. GitHub runs it after every change here.
+
+The window is drawn by the program itself (`src/Art.cs`), and `src/Explained.cs` has the words and pictures for the settings.
+The screens in `art/` come from the real `juna.bin` in the simulator (`juna/simulator`, pull request 1). Her face is on her card
+and not in this program, so the two face modes show a simple drawing instead.
 
 Neither replaces a real module: the chip's own loader and its timing have not been tested.

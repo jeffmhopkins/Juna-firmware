@@ -1,94 +1,165 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Threading;
 using System.Windows.Forms;
 
 namespace JunaUpdater
 {
-    static class Look
-    {
-        public static readonly Color Ink = Color.FromArgb(32, 36, 48), Soft = Color.FromArgb(92, 98, 112), Accent = Color.FromArgb(38, 84, 160);
-        public static Font F(float size, FontStyle s) { return new Font("Segoe UI", size, s); }
-        public static Label Text(string t, float size, FontStyle s, Color c)
-        {
-            return new Label { Text = t, Font = F(size, s), ForeColor = c, AutoSize = true, MaximumSize = new Size(500, 0), Margin = new Padding(0, 0, 0, 6), UseMnemonic = false };
-        }
-        public static Button Btn(string name, string t)
-        {
-            return new Button { Name = name, Text = t, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(10, 4, 10, 4), Margin = new Padding(0, 0, 8, 0), UseVisualStyleBackColor = true };
-        }
-        public static TableLayoutPanel Column()
-        {
-            return new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Location = new Point(0, 0), Padding = new Padding(24, 20, 24, 20) };
-        }
-        public static void Window(Form f, string title)
-        {
-            f.SuspendLayout();                              // each window ends with ResumeLayout: then it is scaled, once, with everything in it
-            f.Text = title; f.Font = F(9.5f, FontStyle.Regular); f.BackColor = Color.White; f.ForeColor = Ink;
-            f.AutoScaleDimensions = new SizeF(96, 96); f.AutoScaleMode = AutoScaleMode.Dpi;
-            f.FormBorderStyle = FormBorderStyle.FixedSingle; f.MaximizeBox = false; f.AutoSize = true; f.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            f.StartPosition = FormStartPosition.CenterScreen;
-            try { f.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (ArgumentException) { }     // (started from a network path)
-        }
-    }
-
     public sealed class MainForm : Form, IUi
     {
-        readonly Label status, step;
-        readonly ComboBox version;
-        readonly Button update, restore, backup, settings, cancel;
-        readonly ProgressBar bar;
+        readonly Label status, step, title;
+        readonly Choice[] version;
+        readonly Push update, restore, backup, settings, cancel, details;
+        readonly Bar bar;
         readonly TextBox log;
+        readonly Picture yuna, stages, icon, box;
+        readonly Control choose = new Panel(), work = new Panel();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 1500 };
         volatile bool busy, cancelWanted, mayCancel = true;
-        int scanning;
+        int scanning, link;                                 // link: 0 not connected, 1 connected, 2 in update mode
+        Stage at; List<Stage> plan = new List<Stage>(); string mark = "info";
+
+        const string Hello = "Switch the case off, take Yuna out far enough to reach her back, and connect her USB-C port to this computer. First time? Start with Back up only: it changes nothing on her.";
 
         public MainForm()
         {
             Look.Window(this, "Juna Updater");
-            var c = Look.Column();
-            c.Controls.Add(Look.Text("Juna Updater", 18, FontStyle.Bold, Look.Ink));
-            status = Look.Text("Looking for Yuna...", 10, FontStyle.Regular, Look.Soft); status.Name = "status";
-            c.Controls.Add(status);
+            AutoSize = false; ClientSize = new Size(900, 552);
 
-            version = new ComboBox { Name = "version", AccessibleName = "Version", DropDownStyle = ComboBoxStyle.DropDownList, Width = 500, Margin = new Padding(0, 8, 0, 8) };
-            version.Items.AddRange(new object[] { "Juna: String lights and the SHH menu (start with this one)", "Juna with Babble: adds the made-up language", "Another firmware file..." });
-            version.SelectedIndex = 0;
-            c.Controls.Add(version);
+            yuna = new Picture(0, 0, 270, 552, DrawYuna) { BackColor = Look.Plum, AccessibleName = "Yuna" };
+            status = new Label { Name = "status", Text = "Looking for Yuna...", Font = Look.F(10, FontStyle.Bold), ForeColor = Color.White, BackColor = Look.Plum, TextAlign = ContentAlignment.TopCenter, UseMnemonic = false };
+            status.SetBounds(12, 494, 246, 46);
+            Controls.Add(status); Controls.Add(yuna);
 
-            update = new Button { Name = "update", Text = "Update", Font = Look.F(14, FontStyle.Bold), Size = new Size(500, 56), BackColor = Look.Accent, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 0, 0, 4) };
-            update.FlatAppearance.BorderSize = 0;
-            update.EnabledChanged += delegate { update.BackColor = update.Enabled ? Look.Accent : Color.FromArgb(222, 226, 234); };
-            c.Controls.Add(update);
-            c.Controls.Add(Look.Text("Backs up what is on Yuna first, then installs and checks the new firmware.", 9, FontStyle.Regular, Look.Soft));
+            choose.SetBounds(270, 0, 630, 396); work.SetBounds(270, 0, 630, 396); work.Visible = false;
+            title = Look.Text("What should go on Yuna?", 14, FontStyle.Bold, Look.Ink); title.Location = new Point(22, 16); choose.Controls.Add(title);
+            version = new[]
+            {
+                new Choice("version0", "Juna", "The maker's firmware, plus the String lights screen and a settings menu on the SHH button. Start with this one.", 24, 52, 286, 136, 88, delegate(Graphics g) { Pic.YunaScreen(g, 5, 2, 24, 84); }),
+                new Choice("version1", "Juna with Babble", "All of Juna, and she can also speak a made-up language. That starts switched off: turn it on in Start-up settings.", 320, 52, 286, 136, 88, delegate(Graphics g) { Pic.YunaScreen(g, 5, 2, 24, 84); Speech(g, 36, 84); }),
+                new Choice("version2", "Another firmware file", "A .bin that you choose yourself, such as the maker's official one.", 24, 196, 582, 44, 28, delegate(Graphics g) { Pic.Icon(g, "file", 14, 22, Look.Accent); })
+            };
+            version[0].Checked = true;
+            foreach (Choice v in version) { choose.Controls.Add(v); v.CheckedChanged += delegate { yuna.Invalidate(); }; }
+            update = new Push("update", "Update", 582, 50, true) { Location = new Point(24, 250) }; choose.Controls.Add(update);
+            Label n = Look.Text("Backs up what is on Yuna first, then installs and checks the new firmware.", 9, FontStyle.Regular, Look.Soft); n.Location = new Point(22, 303); choose.Controls.Add(n);
+            backup = new Push("backup", "Back up only", 188, 76, false, "save", "Saves her firmware here. Changes nothing on her.") { Location = new Point(24, 326) };
+            restore = new Push("restore", "Restore...", 188, 76, false, "back", "Puts back a backup, or the maker's firmware.") { Location = new Point(221, 326) };
+            settings = new Push("settings", "Start-up settings...", 188, 76, false, "sliders", "How she looks and sounds when switched on.") { Location = new Point(418, 326) };
+            choose.Height = work.Height = 404;
+            choose.Controls.AddRange(new Control[] { backup, restore, settings });
 
-            var row = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0, 8, 0, 12) };
-            cancel = Look.Btn("cancel", "Cancel"); cancel.Enabled = false; cancel.Margin = new Padding(0);
-            settings = Look.Btn("settings", "Start-up settings..."); restore = Look.Btn("restore", "Restore..."); backup = Look.Btn("backup", "Back up only");
-            row.Controls.AddRange(new Control[] { settings, restore, backup, cancel });
-            c.Controls.Add(row);
+            stages = new Picture(0, 0, 630, 404, DrawStages) { BackColor = Color.White, AccessibleName = "Steps" }; work.Controls.Add(stages);
+            log = new TextBox { Name = "log", AccessibleName = "Details", Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, BorderStyle = BorderStyle.FixedSingle, Font = Look.F(9, FontStyle.Regular), Visible = false };
+            log.SetBounds(294, 52, 582, 350);
+            details = new Push("details", "Details", 100, 30, false) { Location = new Point(776, 12), Margin = new Padding(0), Visible = false };
+            Controls.Add(details); Controls.Add(log); Controls.Add(choose); Controls.Add(work);
 
-            step = Look.Text("Take Yuna out of the case with the case switched off, and connect her USB-C port to this computer. Then click Update.", 10.5f, FontStyle.Regular, Look.Ink);
-            step.Name = "step"; step.MinimumSize = new Size(500, 84);
-            c.Controls.Add(step);
-            bar = new ProgressBar { Name = "bar", Size = new Size(500, 12), Margin = new Padding(0, 0, 0, 8) };
-            c.Controls.Add(bar);
-            log = new TextBox { Name = "log", AccessibleName = "Details", Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Size = new Size(500, 104), BackColor = Color.FromArgb(246, 247, 250), BorderStyle = BorderStyle.FixedSingle, Font = Look.F(8.5f, FontStyle.Regular), Margin = new Padding(0, 0, 0, 8) };
-            c.Controls.Add(log);
-            Controls.Add(c);
+            // the information box
+            step = new Label { Name = "step", Text = Hello, BackColor = Look.Tint, ForeColor = Look.Ink, UseMnemonic = false }; step.SetBounds(344, 422, 522, 110);
+            icon = new Picture(304, 420, 34, 34, delegate(Graphics g) { Pic.Icon(g, mark, 17, 17, mark == "good" ? Look.Good : mark == "bad" ? Look.Bad : Look.Accent); }) { BackColor = Look.Tint };
+            bar = new Bar { BackColor = Look.Tint, Visible = false }; bar.SetBounds(346, 514, 420, 9);
+            cancel = new Push("cancel", "Cancel", 82, 30, false) { Location = new Point(784, 503), Visible = false, Enabled = false, BackColor = Look.Tint };
+            box = new Picture(294, 412, 582, 128, delegate(Graphics g) { Pic.Box(g, 0, 0, 582, 128, 9, Look.Tint); }) { BackColor = Color.White };
+            Controls.AddRange(new Control[] { bar, cancel, step, icon, box });
             ResumeLayout(true);
+            Say(Hello, "info", Look.Ink);
             ActiveControl = update;
 
             update.Click += delegate { OnUpdate(); };
             restore.Click += delegate { OnRestore(); };
-            backup.Click += delegate { Run(delegate(Engine e) { return e.BackUpOnly(); }); };
-            settings.Click += delegate { Run(delegate(Engine e) { return e.Settings(); }); };
+            backup.Click += delegate { Run("Backing up", new[] { Stage.Connect, Stage.BackUp, Stage.Restart }, delegate(Engine e) { return e.BackUpOnly(); }); };
+            settings.Click += delegate { Run("Start-up settings", new[] { Stage.Connect, Stage.Read, Stage.Save, Stage.Restart }, delegate(Engine e) { return e.Settings(); }); };
             cancel.Click += delegate { cancelWanted = true; cancel.Enabled = false; };
+            details.Click += delegate { log.Visible = !log.Visible; Swap(); if (log.Visible) { log.SelectionStart = log.TextLength; log.ScrollToCaret(); } };
             timer.Tick += delegate { Scan(); };
             Shown += delegate { Scan(); timer.Start(); };
             FormClosing += OnClosing;
+        }
+        void Swap() { choose.Visible = !busy && !log.Visible; work.Visible = busy && !log.Visible; details.Text = log.Visible ? "Hide details" : "Details"; }
+
+        // The sentence in the information box, in the largest size that fits.
+        void Say(string t, string m, Color c)
+        {
+            mark = m; icon.Invalidate(); step.ForeColor = c; step.Height = (busy ? bar.Top : box.Bottom) - step.Top - step.Top + box.Top;
+            foreach (float size in new[] { 10.5f, 10, 9.5f, 9, 8.5f, 8, 7.5f })
+            {
+                Font f = Look.F(size, FontStyle.Regular), old = step.Font;
+                bool fits = TextRenderer.MeasureText(t, f, new Size(step.Width - 8, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height <= step.Height || size == 7.5f;
+                if (!fits) { f.Dispose(); continue; }
+                step.Font = f; if (!old.Equals(Font)) old.Dispose();
+                break;
+            }
+            step.Text = t;
+        }
+
+        // ── pictures ──
+        static void Speech(Graphics g, float x, float y)
+        {
+            Pic.Box(g, x, y, 46, 22, 7, Color.White); using (var b = new SolidBrush(Color.White)) g.FillPolygon(b, new[] { new PointF(x + 8, y + 2), new PointF(x + 3, y - 7), new PointF(x + 18, y + 2) });
+            Pic.Text(g, "ba di lo", 11, FontStyle.Bold, Look.Accent, x, y + 3, 46, 16, StringAlignment.Center);
+        }
+        void DrawYuna(Graphics g)
+        {
+            if (boot) { DrawBack(g); return; }
+            Color cable = link > 0 ? Look.Gold : Color.FromArgb(120, 108, 156);
+            bool dark = link == 2 || (busy && at > Stage.Connect && at < Stage.Restart) || version[2].Checked;
+            using (var p = new Pen(cable, 5) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            {
+                g.DrawBezier(p, 135, 380, 135, 410, 135, 396, 135, link > 0 ? 428 : 398);
+                if (link == 0) { Pic.Box(g, 128, 398, 14, 12, 3, cable); Pic.Box(g, 130, 424, 10, 9, 2, Color.FromArgb(84, 70, 124)); }
+            }
+            Pic.Front(g, 50, 26, 170, dark ? -1 : 5);
+            Color pc = Look.Pale; Pic.Edge(g, 101, 434, 68, 40, 4, pc, 3); Pic.Lines(g, pc, 4, 90, 480, 180, 480);
+            if (link > 0) Pic.Tick(g, 135, 454, 13, Look.Gold);
+        }
+        // Her back, with the BOOT button: only the order of the three things is known, so nothing else is shown.
+        void DrawBack(Graphics g)
+        {
+            Pic.Text(g, "On her back", 17, FontStyle.Bold, Color.White, 0, 22, 270, 26, StringAlignment.Center);
+            Pic.Box(g, 50, 58, 170, 196, 6, Color.FromArgb(24, 20, 34)); Pic.Edge(g, 50, 58, 170, 196, 6, Color.FromArgb(110, 86, 178), 1.5f);
+            Color part = Color.FromArgb(172, 168, 184);
+            Pic.Box(g, 68, 76, 66, 44, 4, part); Pic.Text(g, "microSD", 13, FontStyle.Regular, Look.Pale, 140, 89, 76, 20);
+            Pic.Disc(g, 101, 156, 17, Color.FromArgb(90, 222, 170, 80)); Pic.Disc(g, 101, 156, 11, Look.Gold); Pic.Disc(g, 101, 156, 6, Look.Plum); Pic.Text(g, "BOOT", 16, FontStyle.Bold, Look.Gold, 140, 145, 76, 24);
+            Pic.Box(g, 78, 194, 46, 20, 9, part); Pic.Box(g, 84, 200, 34, 8, 4, Look.Plum); Pic.Text(g, "USB-C", 13, FontStyle.Regular, Look.Pale, 140, 195, 76, 20);
+            Pic.Text(g, "Drawing, not to scale", 11, FontStyle.Regular, Color.FromArgb(160, 148, 194), 0, 260, 270, 18, StringAlignment.Center);
+            string[] todo = { "Unplug the USB cable from her.", "Hold BOOT, and keep holding it.", "Plug the cable back in, then let go." };
+            for (int i = 0; i < 3; i++)
+            {
+                float y = 304 + i * 54; Pic.Disc(g, 40, y + 10, 14, Look.Gold); Pic.Text(g, (i + 1).ToString(), 15, FontStyle.Bold, Look.Plum, 26, y, 28, 22, StringAlignment.Center);
+                Pic.Text(g, todo[i], 14, FontStyle.Regular, Color.White, 64, y - (i == 2 ? 8 : 0), 196, 44);
+            }
+        }
+        static readonly string[,] StageText =
+        {
+            { "Connect", "Finds Yuna and switches her to update mode. Her screen goes blank, which is normal." },
+            { "Connect", "Follow the steps in the picture on the left. It carries on by itself." },
+            { "Back up", "Reads her firmware twice, compares the two, and saves it on this computer." },
+            { "Read", "Looks up the settings that are stored on her now." },
+            { "Install", "Writes the new firmware. The part she starts from goes in last." },
+            { "Check", "Reads everything back and compares every byte." },
+            { "Save", "Stores your choices, once you click Save to Yuna." },
+            { "Restart", "Starts her again." },
+        };
+        string heading = ""; bool boot;                      // boot: show where the BOOT button is
+        void DrawStages(Graphics g)
+        {
+            Pic.Text(g, heading, 19, FontStyle.Bold, Look.Ink, 22, 18, 590, 30);
+            int now = plan.IndexOf(at == Stage.Boot ? Stage.Connect : at);
+            for (int i = 0; i < plan.Count; i++)
+            {
+                float y = 86 + i * 66; bool done = i < now, here = i == now;
+                if (i + 1 < plan.Count) Pic.Lines(g, done ? Look.Accent : Look.Line, 3, 48, y + 20, 48, y + 46);
+                if (here) Pic.Box(g, 24, y - 28, 582, 56, 9, Look.Tint);
+                if (done) { Pic.Disc(g, 48, y, 15, Look.Accent); Pic.Tick(g, 48, y, 13, Color.White); }
+                else { Pic.Disc(g, 48, y, 15, here ? Look.Accent : Color.White); if (!here) Pic.Ring(g, 48, y, 14.5f, Look.Line, 2); Pic.Text(g, (i + 1).ToString(), 15, FontStyle.Bold, here ? Color.White : Look.Soft, 33, y - 10, 30, 22, StringAlignment.Center); }
+                int t = (int)(here ? at : plan[i]);
+                Pic.Text(g, StageText[t, 0], 15, FontStyle.Bold, done || here ? Look.Ink : Look.Soft, 78, y - 21, 510, 22);
+                Pic.Text(g, StageText[t, 1], 13, FontStyle.Regular, Look.Soft, 78, y + 1, 524, 20);
+            }
         }
 
         // What is connected, looked up off the window's own thread.
@@ -97,24 +168,25 @@ namespace JunaUpdater
             if (busy || Interlocked.Exchange(ref scanning, 1) == 1) return;
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string t;
+                string t; int l = 0, r = 0;
                 try
                 {
-                    int l = Usb.Loaders().Count, r = Usb.Running().Count;
-                    t = l > 0 ? "Yuna is connected, in update mode" : r > 0 ? "Yuna is connected" : "Yuna is not connected";
+                    l = Usb.Loaders().Count; r = Usb.Running().Count;
+                    t = l > 0 ? "Yuna is connected,\nin update mode" : r > 0 ? "Yuna is connected" : "Yuna is not connected";
                 }
                 catch (Exception e) { t = "Could not look for USB devices: " + e.Message; }
-                Post(delegate { scanning = 0; if (!busy) status.Text = t; });
+                Post(delegate { scanning = 0; if (!busy && status.Text != t) { status.Text = t; link = l > 0 ? 2 : r > 0 ? 1 : 0; yuna.Invalidate(); } });
             });
         }
 
+        static readonly Stage[] Whole = { Stage.Connect, Stage.BackUp, Stage.Install, Stage.Check, Stage.Restart };
         void OnUpdate()
         {
             byte[] image; string name;
-            if (version.SelectedIndex == 0) { image = Image.Embedded("juna.bin"); name = "Juna"; }
-            else if (version.SelectedIndex == 1) { image = Image.Embedded("juna-babble.bin"); name = "Juna with Babble"; }
+            if (version[0].Checked) { image = Image.Embedded("juna.bin"); name = "Juna"; }
+            else if (version[1].Checked) { image = Image.Embedded("juna-babble.bin"); name = "Juna with Babble"; }
             else if (!Pick(this, out image, out name)) return;
-            Run(delegate(Engine e) { return e.Update(image, name); });
+            Run("Installing " + name, Whole, delegate(Engine e) { return e.Update(image, name); });
         }
         void OnRestore()
         {
@@ -122,7 +194,7 @@ namespace JunaUpdater
             {
                 if (f.ShowDialog(this) != DialogResult.OK) return;
                 byte[] image = f.Data; string name = f.Title;
-                Run(delegate(Engine e) { return e.Restore(image, name); });
+                Run("Restoring " + name, Whole, delegate(Engine e) { return e.Restore(image, name); });
             }
         }
         public static bool Pick(Form owner, out byte[] image, out string name)
@@ -146,17 +218,18 @@ namespace JunaUpdater
             }
         }
 
-        void Run(Func<Engine, string> work)
+        void Run(string what, Stage[] steps, Func<Engine, string> job)
         {
             if (busy) return;
             busy = true; cancelWanted = false; mayCancel = true; shown = -2;
-            foreach (Control c in new Control[] { update, restore, backup, settings, version }) c.Enabled = false;
-            cancel.Enabled = true; status.Text = "Working"; log.Clear();
+            heading = what; plan = new List<Stage>(steps); at = Stage.Connect; boot = false;
+            Buttons(false); status.Text = "Working"; log.Clear(); log.Visible = false; bar.Value = -1;
+            Say("Starting...", "wait", Look.Ink); yuna.Invalidate(); stages.Invalidate(); Swap(); cancel.Focus();
             var t = new Thread(delegate()
             {
                 string text; bool ok = false; var engine = new Engine(this);
                 Native.SetThreadExecutionState(0x80000001);  // no sleep while this thread works
-                try { text = work(engine); ok = true; }
+                try { text = job(engine); ok = true; }
                 catch (CancelledException) { text = "Cancelled. Yuna's firmware was not changed." + engine.AfterStop; }
                 catch (UpdaterException e) { text = e.Message + engine.AfterStop; }
                 catch (Exception e) { text = "Something unexpected went wrong: " + e.Message + engine.AfterStop; Log(e.ToString()); }
@@ -168,11 +241,15 @@ namespace JunaUpdater
         }
         void Finished(string text, bool ok)
         {
-            busy = false;
-            foreach (Control c in new Control[] { update, restore, backup, settings, version }) c.Enabled = true;
-            cancel.Enabled = false; bar.Style = ProgressBarStyle.Blocks; bar.Value = ok ? 100 : 0;
-            step.Text = text; step.ForeColor = ok ? Color.FromArgb(24, 112, 60) : Color.FromArgb(168, 40, 32);
+            busy = false; Swap(); Buttons(true); bar.Value = 0; update.Focus();
+            Say(text, ok ? "good" : "bad", ok ? Look.Good : Look.Bad);
+            boot = !ok && text.Contains(Engine.BootHelp); yuna.Invalidate();
             Scan();
+        }
+        void Buttons(bool on)
+        {
+            foreach (Control c in new Control[] { update, restore, backup, settings, version[0], version[1], version[2] }) c.Enabled = on;
+            cancel.Enabled = cancel.Visible = bar.Visible = !on; details.Visible = true;
         }
         void OnClosing(object sender, FormClosingEventArgs e)
         {
@@ -185,7 +262,7 @@ namespace JunaUpdater
 
         // ── IUi: called from the working thread ──
         void Post(Action a) { try { BeginInvoke(a); } catch (InvalidOperationException) { } }
-        public void Step(string t) { Log(t); Post(delegate { step.ForeColor = Look.Ink; step.Text = t; }); }
+        public void Step(Stage s, string t) { Log(t); Post(delegate { at = s; boot = s == Stage.Boot; link = s == Stage.Connect ? link : s == Stage.Boot || s == Stage.Restart ? 0 : 2; Say(t, "wait", Look.Ink); yuna.Invalidate(); stages.Invalidate(); }); }
         int shown = -2;
         public void Progress(int p)
         {
@@ -194,8 +271,7 @@ namespace JunaUpdater
             Post(delegate
             {
                 if (!busy) return;
-                bar.Style = p < 0 ? ProgressBarStyle.Marquee : ProgressBarStyle.Blocks;
-                if (p >= 0) bar.Value = Math.Min(p, 100);
+                bar.Value = p;
             });
         }
         public void Log(string t)
@@ -223,14 +299,17 @@ namespace JunaUpdater
     {
         public AskForm(string title, string text, string yes, string no)
         {
-            Look.Window(this, title); MinimizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent;
-            var c = Look.Column(); c.Controls.Add(Look.Text(text, 10, FontStyle.Regular, Look.Ink));
-            c.Controls.Add(Buttons(this, yes, no)); Controls.Add(c); ResumeLayout(true);
+            Look.Dialog(this, title);
+            var c = Look.Column(); c.ColumnCount = 2;
+            c.Controls.Add(new Picture(0, 0, 40, 34, delegate(Graphics g) { Pic.Icon(g, "info", 15, 16, Look.Accent); }) { BackColor = Color.White, Margin = new Padding(0, 0, 6, 0) });
+            var t = Look.Column(); t.Padding = new Padding(0); t.Margin = new Padding(0);
+            t.Controls.Add(Look.Text(title, 12, FontStyle.Bold, Look.Ink)); t.Controls.Add(Look.Text(text, 10, FontStyle.Regular, Look.Ink));
+            t.Controls.Add(Buttons(this, yes, no)); c.Controls.Add(t); Controls.Add(c); ResumeLayout(true);
         }
         public static Control Buttons(Form f, string yes, string no)
         {
             var row = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0, 12, 0, 0) };
-            Button y = Look.Btn("ok", yes), n = Look.Btn("no", no);
+            Push y = new Push("ok", yes, 130, 34, true), n = new Push("no", no, 130, 34, false);
             y.DialogResult = DialogResult.OK; n.DialogResult = DialogResult.Cancel;
             f.AcceptButton = y; f.CancelButton = n;
             row.Controls.Add(y); row.Controls.Add(n);
@@ -245,14 +324,14 @@ namespace JunaUpdater
         readonly List<BackupFile> files = Backups.All();
         public RestoreForm()
         {
-            Look.Window(this, "Restore"); MinimizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent;
+            Look.Dialog(this, "Restore");
             var c = Look.Column();
-            c.Controls.Add(Look.Text("What should go back on Yuna?", 12, FontStyle.Bold, Look.Ink));
-            if (files.Count == 0) c.Controls.Add(Look.Text("There is no backup on this computer yet.", 10, FontStyle.Regular, Look.Soft));
+            c.Controls.Add(Look.Text("What should go back on Yuna?", 14, FontStyle.Bold, Look.Ink));
+            c.Controls.Add(Look.Text(files.Count == 0 ? "There is no backup on this computer yet." : "What is on her now is backed up first.", 9.5f, FontStyle.Regular, Look.Soft));
             if (files.Count > 6) files.RemoveRange(6, files.Count - 6);
-            foreach (BackupFile f in files) Add(c, "Backup from " + f.When.ToString("d MMMM yyyy, HH:mm") + ": " + f.Info.Name);
-            Add(c, "The maker's 1.0.0, rebuilt from its source code (if you have no backup)");
-            Add(c, "Another firmware file...");
+            foreach (BackupFile f in files) Add(c, "save", "Your backup from " + f.When.ToString("d MMMM yyyy, HH:mm"), "Holds " + f.Info.Name + (f.Info.Kind == ImageKind.Maker ? ". Usually the one to choose." : "."));
+            Add(c, "chip", "The maker's 1.0.0, rebuilt", "Compiled from the maker's source code. For when you have no backup.");
+            Add(c, "file", "Another firmware file", "A .bin that you choose yourself.");
             int first = files.FindIndex(delegate(BackupFile f) { return f.Info.Kind == ImageKind.Maker; });
             choice[first >= 0 ? first : 0].Checked = true;
             c.Controls.Add(AskForm.Buttons(this, "Restore", "Cancel"));
@@ -266,9 +345,9 @@ namespace JunaUpdater
                 else if (!MainForm.Pick(this, out Data, out Title)) e.Cancel = true;
             };
         }
-        void Add(Control c, string text)
+        void Add(Control c, string icon, string text, string about)
         {
-            var r = new RadioButton { Text = text, AutoSize = true, Margin = new Padding(0, 4, 0, 4) };
+            var r = new Choice("restore" + choice.Count, text, about, 0, 0, 520, 48, 32, delegate(Graphics g) { Pic.Icon(g, icon, 15, 24, Look.Accent); }) { Margin = new Padding(0, 3, 0, 3) };
             choice.Add(r); c.Controls.Add(r);
         }
     }
@@ -279,16 +358,27 @@ namespace JunaUpdater
         readonly SettingsLog log;
         readonly TableLayoutPanel grid = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 6, 0, 6) };
         readonly ComboBox screen;
+        readonly Picture picture; readonly Label name, about, chosen, choiceText;
         sealed class Row { public ComboBox Box; public int Slot; public byte[] Codes; public int Default; public int Was; }
         readonly List<Row> rows = new List<Row>();
 
         public SettingsForm(SettingsLog s, bool babble)
         {
             log = s;
-            Look.Window(this, "Start-up settings"); MinimizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent;
-            var c = Look.Column();
-            c.Controls.Add(Look.Text("How Yuna starts up", 12, FontStyle.Bold, Look.Ink));
-            c.Controls.Add(Look.Text("These are the settings in her SHH menu. You can still change them there.", 9.5f, FontStyle.Regular, Look.Soft));
+            Look.Dialog(this, "Start-up settings");
+            var all = Look.Column(); all.ColumnCount = 2;
+            var c = Look.Column(); c.Padding = new Padding(0); c.Margin = new Padding(0, 0, 24, 0);
+            c.Controls.Add(Look.Text("How Yuna starts up", 14, FontStyle.Bold, Look.Ink));
+            c.Controls.Add(Look.Text("These are the settings in her SHH menu. You can still change them there.", 9.5f, FontStyle.Regular, Look.Soft, 350));
+
+            var info = new Panel { BackColor = Look.Tint, Size = new Size(320, 424), Margin = new Padding(0) };
+            picture = new Picture(14, 14, 292, 180, delegate { }) { BackColor = Look.Tint };
+            name = new Label { Font = Look.F(13, FontStyle.Bold), AutoSize = true, Location = new Point(11, 204), UseMnemonic = false };
+            about = new Label { Name = "about", Font = Look.F(9.5f, FontStyle.Regular), UseMnemonic = false }; about.SetBounds(11, 232, 300, 60);
+            chosen = new Label { Font = Look.F(9.5f, FontStyle.Bold), ForeColor = Look.Accent, UseMnemonic = false }; chosen.SetBounds(11, 300, 300, 20);
+            choiceText = new Label { Name = "choice", Font = Look.F(9.5f, FontStyle.Regular), UseMnemonic = false }; choiceText.SetBounds(11, 320, 300, 60);
+            info.Controls.AddRange(new Control[] { picture, name, about, chosen, choiceText });
+
             screen = Line("Screen", new[] { "Juna (the face)", "Juna + subtitles (the face)", "Display", "Scope", "Screen off", "String lights" }, s.Screen);
             if (babble) List("Babble", SettingsLog.Babble, "Off", "A lot", "Some", "A little");
             Knob("Vibrato", SettingsLog.Vibrato, SettingsLog.Cents, " cents");
@@ -299,21 +389,39 @@ namespace JunaUpdater
             List("Clocked chord", SettingsLog.ClockChord, "Arpeggio", "Together");
             List("Power-on", SettingsLog.PowerOn, "Singing", "Muted");
             c.Controls.Add(grid);
-            var reset = Look.Btn("defaults", "Set all to defaults"); reset.Margin = new Padding(0, 4, 0, 0);
-            reset.Click += delegate { screen.SelectedIndex = 5; foreach (Row r in rows) r.Box.SelectedIndex = r.Default; };
+            var reset = new Push("defaults", "Set all to defaults", 150, 30, false) { Margin = new Padding(0, 4, 0, 0) };
+            reset.Click += delegate { screen.SelectedIndex = 5; foreach (Row r in rows) r.Box.SelectedIndex = r.Default; Explain(screen); };
             c.Controls.Add(reset);
             c.Controls.Add(AskForm.Buttons(this, "Save to Yuna", "Cancel"));
-            Controls.Add(c); ResumeLayout(true);
+            all.Controls.Add(c); all.Controls.Add(info);
+            Controls.Add(all); ResumeLayout(true);
+            ActiveControl = screen; Explain(screen);
             FormClosing += delegate { if (DialogResult == DialogResult.OK) Apply(); };
         }
         ComboBox Line(string label, string[] items, int at)
         {
-            var l = new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 6, 24, 6) };
-            var b = new ComboBox { Name = label, AccessibleName = label, DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+            var l = new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 6, 20, 6) };
+            var b = new ComboBox { Name = label, AccessibleName = label, DropDownStyle = ComboBoxStyle.DropDownList, Width = 226 };
             b.Items.AddRange(items); b.SelectedIndex = at;
+            l.Click += delegate { b.Focus(); };
+            b.Enter += delegate { Explain(b); }; b.SelectedIndexChanged += delegate { Explain(b); };
             grid.Controls.Add(l); grid.Controls.Add(b);
             return b;
         }
+        void Explain(ComboBox b)
+        {
+            string value = b.Text; int at = b.SelectedIndex; string what = b.Name;
+            string rate = what == "Vibrato" ? Value("Vibrato speed") : value, depth = what == "Vibrato" ? value : Value("Vibrato");
+            string[] t = Explained.Text(what, at, value);
+            name.Text = what;
+            Put(about, t[0], about.Top); Put(chosen, value, about.Bottom + chosen.Font.Height * 2 / 3); Put(choiceText, t[1], chosen.Bottom + 1);
+            picture.AccessibleName = what; picture.Draw = delegate(Graphics g) { Explained.Draw(g, what, at, value, depth, rate); };
+        }
+        static void Put(Label l, string t, int y)
+        {
+            l.Text = t; l.Top = y; l.Height = TextRenderer.MeasureText(t, l.Font, new Size(l.Width - 8, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + 2;
+        }
+        string Value(string row) { var b = grid.Controls[row] as ComboBox; return b == null ? "" : b.Text; }
         void Put(string label, int slot, List<string> names, List<byte> codes, int at, int def)
         {
             rows.Add(new Row { Box = Line(label, names.ToArray(), at), Slot = slot, Codes = codes.ToArray(), Default = def, Was = at });
