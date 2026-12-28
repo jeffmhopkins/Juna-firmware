@@ -1,13 +1,29 @@
+# Builds the Windows updater and tests it: the engine on Linux, the program itself on Windows against a simulated Yuna.
 name: updater
-on: { push: { branches: ['claude/project-thread-xojmam'] } }
+on: { push: { paths: ['updater/**', '.github/workflows/updater.yml'] } }
 permissions: { contents: read }
 jobs:
-  probe:
+  windows:
     runs-on: windows-2025
+    timeout-minutes: 30
     steps:
-      - shell: pwsh
+      - uses: actions/checkout@v4
+      - run: updater\build.cmd
+        shell: cmd
+      - name: A USB port in software (usbip-win2, pinned)
+        shell: pwsh
         run: |
-          [Environment]::OSVersion.VersionString; whoami; python --version
-          Get-Content C:\Windows\INF\winusb.inf
-          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" -help | Select-Object -First 3
-          (irm https://api.github.com/repos/vadimgrn/usbip-win2/releases/latest).assets | % { $_.name + ' ' + $_.browser_download_url + ' ' + $_.digest }
+          Invoke-WebRequest https://github.com/vadimgrn/usbip-win2/releases/download/v.0.9.8.1/USBip-0.9.8.1-x64.exe -OutFile $env:TEMP\usbip.exe
+          if ((Get-FileHash $env:TEMP\usbip.exe).Hash -ne '38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a') { throw 'checksum' }
+          $p = Start-Process $env:TEMP\usbip.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru; if (!$p.WaitForExit(180000)) { throw 'usbip setup hangs' }
+          Get-ChildItem 'C:\Program Files\USBip' | Select-Object Name; pip install -q pywinauto==0.6.9 pillow==11.0.0
+      - run: python updater\test\e2e.py shots
+        timeout-minutes: 15
+      - if: always()
+        shell: pwsh
+        run: |
+          Get-PnpDevice | ? InstanceId -match 'VID_0483|VID_CAFE' | Format-Table Status, Class, Service, InstanceId -AutoSize | Out-String -Width 200
+          Get-FileHash updater\build\JunaUpdater.exe
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: JunaUpdater, path: "updater/build/JunaUpdater.exe\nshots" }
