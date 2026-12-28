@@ -15,7 +15,7 @@ jobs:
           if ((Get-FileHash $env:TEMP\usbip.exe).Hash -ne '38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a') { throw 'checksum' }
           $p = Start-Process $env:TEMP\usbip.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru; if (!$p.WaitForExit(180000)) { throw 'usbip setup hangs' }
           Get-ChildItem 'C:\Program Files\USBip' | Select-Object Name; pip install -q pywinauto==0.6.9 pillow==11.0.0
-      - run: python updater\test\walkthrough.py shots
+      - run: python updater\test\e2e.py shots
         timeout-minutes: 15
       - if: always()
         shell: pwsh
