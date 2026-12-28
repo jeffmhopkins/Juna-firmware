@@ -209,6 +209,7 @@ struct Babble {
     float semi = 0, semiE = 0, semiT = 0, vlen = 200;                     // the tune, in semitones around her note
     uint32_t clkT = kClkGone, clkP = kClkGone;                            // ms since the last clock pulse that was sung, and between the two before
     uint32_t noteT = kClkGone, gap[8]; int iGap = 0;                      // ms since the last note, and between the ones before: how fast she is played
+    Mode lastMode = FREE;
     int said = 0;                                                         // syllables since she last paused, talking by herself
 
     float U(){ rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (rng >> 8)/16777216.f; }
@@ -222,7 +223,8 @@ struct Babble {
                 g = 0;     do s.nu = U(); while(i && fabsf(s.nu - b.s[i-1].nu) < .18f && ++g < 32);
                 s.co = U(); s.hasCo = U(); s.red = U(); s.rr = U(); s.dl = .2f + .6f*U(); } } }
     void Reset(){                                                         // silent, at the start of a new phrase; the words stay
-        sp.Reset(); need = true; plain = pend = wasFree = false; pause = 0; since = low = 0; semi = semiE = semiT = 0; clkT = clkP = noteT = kClkGone; for(uint32_t& g : gap) g = kClkGone; said = 0; }
+        sp.Reset(); need = true; plain = pend = wasFree = false; pause = 0; since = low = 0; semi = semiE = semiT = 0; clkT = clkP = kClkGone; said = 0; lastMode = FREE; Forget(); }
+    void Forget(){ noteT = kClkGone; for(uint32_t& g : gap) g = kClkGone; }                    // how fast she was played
     float Quick() const { uint32_t m = kClkGone; for(uint32_t g : gap) if(g < m) m = g; return (float)m; }     // the shortest lately: a short note can come again
     // VOWEL 0..1 -> a place in the row of dialects, 0..5. Storyteller sits at 12 o'clock.
     static float Place(float k){ const float p = k < .5f ? k*4.f : 2.f + (k - .5f)*6.f; return p < 0.f ? 0.f : (p > NDIALECT - 1 ? (float)(NDIALECT - 1) : p); }
@@ -265,7 +267,7 @@ struct Babble {
         if(last){ if(question){ semi -= .5f; semiE = semi + 5.f*D.tune; } else semiE = semi - 3.2f*D.tune; }
         sp.Start(cur, sing, vlen, nx, stressed ? 1.f : D.soft, last || (sing && wend));
         if(!sing){ sp.speed = fminf(1.35f, fmaxf(.75f, D.speed)); for(int k=sp.vowEnd-1;k<sp.codaAt;k++) sp.q[k].ms *= sp.speed; }
-        else { const float g = Quick(); sp.Fit(fmaxf(8.f, fmaxf(.4f*g, 1.2f*g - 100.f) - (float)noteT)); }                // (noteT: this one may have had to wait)
+        else if((float)noteT < Quick()){ const float g = Quick(); sp.Fit(fmaxf(8.f, fmaxf(.4f*g, 1.2f*g - 100.f) - (float)noteT)); }                // (noteT: this one may have had to wait)
         since = 0; iph++; pause = 0; pend = false; said++;
         if(last){ need = true; pause = (300.f + 320.f*U())/D.speed; } }
     // once a millisecond. FREE: nothing is patched, she talks by herself. GATE: rise = a new note, gate = it is held.
@@ -280,19 +282,20 @@ struct Babble {
         else clkT = clkP = kClkGone;
         const bool free = mode == FREE;
         if(free){
-            if(!wasFree){ sp.Release(); pend = false; low = 0; noteT = kClkGone; for(uint32_t& g : gap) g = kClkGone; }   // a cable came out: let go of the note, forget the speed
+            if(!wasFree){ sp.Release(); pend = false; low = 0; }          // a cable came out: let go of the note
             if(sp.idle){
                 if(!need && said >= 10 && phW[iph] && fabsf(Place(knob) - phAt) > .6f){ need = true; pause = 400.f/D.speed; }   // VOWEL always moving: she still takes a breath
                 if(need && pause > 0 && since > 5) pause -= 1.f/rest; else { if(need) said = 0; Next(knob, false); } } }
         else {
+            if(mode != lastMode) Forget();                                // another cable: measure the speed afresh
             if(noteT < kClkGone) noteT++;
             if(rise){ gap[iGap] = noteT; iGap = (iGap + 1) & 7; noteT = 0;
                 if(sp.InCoda() && Quick() >= 250.f){ pend = true; sp.speed = 2.f; } else Next(knob, true); }                       // finish the last word's ending first, quickly
             if(pend && (sp.idle || sp.i >= sp.n - 1))Next(knob, true);
             if(!gate && !pend) sp.Release();
             low = gate ? 0 : low + 1; if(low == (mode == CLOCK ? (uint32_t)kClkGone : 450u)) need = true;                      // a rest ends the phrase
-            if(gate && !pend && !plain && D.split > .3f && since == (uint32_t)(D.splitT*1000) && Quick() > D.splitT*1000 + 60.f && !need && !phW[iph]) Next(knob, true); }
-        wasFree = free;
+            if(gate && !pend && !plain && D.split > .3f && since >= (uint32_t)(D.splitT*1000) && ((float)noteT >= Quick() || noteT + 60.f < Quick()) && !need && !phW[iph]) Next(knob, true); }
+        wasFree = free; lastMode = mode;
         sp.Tick(1.f);
         const float u = vlen > 0 ? fminf(1.f, since/(vlen + 80.f)) : 1; semiT = semi + (semiE - semi)*u; }
 };

@@ -73,6 +73,13 @@ int main(void) {
   start(); for (int i = 0; i < 1000; i++) ms(.5f, Babble::GATE, i % 100 == 0, i % 100 < 50);
   for (int i = 0; i < 5000; i++) ms(.5f, Babble::FREE, false, false);
   ms(.5f, Babble::GATE, true, true); CHECK(b.Quick() >= Babble::kClkGone);
+  for (int i = 0; i < 1000; i++) ms(.5f, Babble::GATE, i % 500 == 0, i % 500 < 435);
+  for (int i = 0; i < 1000; i++) { ms(.5f, Babble::CLOCK, i % 500 == 0, false); CHECK(i < 1 || b.Quick() >= 499); }
+  // one long gate after steady notes, in Bright and Bouncy: its extra syllables have their whole consonants
+  for (int d = 0; d < 2; d++) for (int per = 100; per <= 500; per += 50) { float len[2] = {0, 0}; int num[2] = {0, 0};
+    for (int k = 0; k < 200; k++) { start(); b.rng = 5 + k * 7919; for (int i = 0; i < 9 * per; i++) ms(d ? 1.f : .25f, Babble::GATE, i % per == 0, i % per < per * 7 / 10);
+      for (int i = 0; i < 1500; i++) { ms(d ? 1.f : .25f, Babble::GATE, i == 0, true); const int late = i >= per; if (b.since == 0 && (late || i == 0) && b.sp.vowEnd > 1) { num[late]++; for (int j = 0; j < b.sp.vowEnd - 1; j++) len[late] += b.sp.q[j].ms; } } }
+    CHECK(num[0] > 30 && num[1] > 30 && len[1] / num[1] > 45 && len[1] / num[1] > .7f * len[0] / num[0]); }
   // VOWEL moving all the time while she talks by herself: she still pauses
   for (int hz = 1; hz <= 20; hz++) {
     start(); int run = 0, longest = 0, quiet = 0;
