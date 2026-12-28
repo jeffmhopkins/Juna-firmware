@@ -77,7 +77,7 @@ root = next((f'{l}:\\' for l in 'DEFGHIJ' if os.path.exists(f'{l}:\\IDLE.BIN')),
 root = next((f'{l}:\\' for l in 'DEFGHIJ' if os.path.exists(f'{l}:\\IDLE.BIN')), None); f = open(root + 'IDLE.BIN', 'rb') if root else None
 c('backup').click(); d = w.child_window(title="Yuna's card is in use", control_type='Window'); check(wait(lambda: d.exists(), 60, 'card in use'), 'says the card is in use')
 f.close(); d.child_window(auto_id='ok').click(); finish('back up only'); check('backup is saved' in text('step'), 'back up only: ' + text('step'))
-n = y.erases; c('version').select(0); c('update').click(); wait(lambda: 'Backing up' in text('step'), 90, 'backing up'); c('cancel').click(); finish('cancel')
+n = y.erases; y.slow = .01; c('version').select(0); c('update').click(); wait(lambda: 'Backing up' in text('step'), 90, 'backing up'); c('cancel').click(); finish('cancel')
 check('Cancelled' in text('step') and y.erases == n, 'cancel: ' + text('step')); check(wait(lambda: y.mode == 'run', 20, 'starts again'), 'starts again after cancel')
 check(not y.errors, 'the chip saw nothing wrong: ' + str(y.errors)); check(app.is_process_running(), 'still running')
 print('e2e:', 'FAILED ' + str(bad) if bad else 'all passed'); app.kill(); y.unplug(); os._exit(1 if bad else 0)

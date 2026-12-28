@@ -411,7 +411,7 @@ namespace JunaUpdater
             bool juna = m.Groups[1].Value.IndexOf("String lights", StringComparison.Ordinal) >= 0;
             if (juna != (want.Kind == ImageKind.Modified) || m.Groups[2].Value != want.Version)
                 return " But she started with different firmware (" + m.Groups[1].Value + " " + m.Groups[2].Value + "). A YUNA.UPD file on her card probably replaced it: delete that file and install again.";
-            return " She restarted and reports the right version.";
+            return " She restarted and reports the right version. Eject her drive if one appeared, unplug her, and put her back with the case still off.";
         }
     }
 }

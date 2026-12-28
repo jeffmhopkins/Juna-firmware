@@ -60,6 +60,7 @@ namespace JunaUpdater
 
             update = new Button { Name = "update", Text = "Update", Font = Look.F(14, FontStyle.Bold), Size = new Size(500, 56), BackColor = Look.Accent, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 0, 0, 4) };
             update.FlatAppearance.BorderSize = 0;
+            update.EnabledChanged += delegate { update.BackColor = update.Enabled ? Look.Accent : Color.FromArgb(222, 226, 234); };
             c.Controls.Add(update);
             c.Controls.Add(Look.Text("Backs up what is on Yuna first, then installs and checks the new firmware.", 9, FontStyle.Regular, Look.Soft));
 

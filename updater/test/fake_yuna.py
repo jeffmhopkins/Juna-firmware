@@ -21,7 +21,7 @@ class Yuna:
     def __init__(self, firmware, port=3240, card=True):
         self.flash = bytearray(FF * 0x200000); self.flash[:len(firmware)] = firmware
         self.disk = fat16({b'YUNA    UPD': b'newer', b'IDLE    BIN': b'x' * 5000}) if card else None
-        self.errors = []; self.writes = 0; self.erases = 0; self.die_after = None; self.protected = False; self.deaf = False; self.log = []
+        self.errors = []; self.writes = 0; self.erases = 0; self.die_after = None; self.protected = False; self.deaf = False; self.slow = 0; self.log = []
         self.mode = None; self.sock = None; self.lock = threading.RLock(); self.loader_serial = '356D37703137'
         s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', port)); s.listen(5); self.srv = s
         threading.Thread(target=self.serve, daemon=True).start()
@@ -101,7 +101,7 @@ class Yuna:
         if rq == 2:
             if self.dfu not in (2, 9): return self.fail(15)
             if self.protected: return self.fail(11)
-            a = self.ptr + (v - 2) * 1024 - 0x08000000; self.dfu = 9
+            a = self.ptr + (v - 2) * 1024 - 0x08000000; self.dfu = 9; time.sleep(self.slow)
             return bytes(self.flash[a:a + n])
         if rq == 1:
             if self.dfu not in (2, 5): return self.fail(15)
