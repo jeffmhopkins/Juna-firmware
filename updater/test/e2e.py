@@ -20,11 +20,12 @@ def attacher():                                      # the cable: whenever she i
         time.sleep(.4)
 threading.Thread(target=attacher, daemon=True).start()
 
-app = Application(backend='uia').start(os.path.join(here, 'build', 'JunaUpdater.exe'))
+app = Application(backend='uia').start(os.path.join(here, 'JunaUpdater.exe'))
 w = app.window(title='Juna Updater', control_type='Window'); w.wait('visible', 30)
 def c(i): return w.child_window(auto_id=i)
-def shot(n): w.set_focus(); time.sleep(.4); ImageGrab.grab(w.rectangle().__class__ and tuple(getattr(w.rectangle(), k) for k in ('left', 'top', 'right', 'bottom'))).save(os.path.join(shots, n + '.png'))
+def shot(n): w.set_focus(); time.sleep(.4); ImageGrab.grab(w.rectangle().__class__ and tuple(getattr(w.rectangle(), k) for k in ('left', 'top', 'right', 'bottom'))).quantize(48).save(os.path.join(shots, n + '.png'), optimize=True)
 def text(i): return c(i).window_text()
+def details(): return c('log').iface_value.CurrentValue
 def wait(f, s, what):
     t = time.time()
     while time.time() - t < s:
@@ -32,7 +33,7 @@ def wait(f, s, what):
             if f(): return True
         except Exception: pass
         time.sleep(.3)
-    print('TIMEOUT', what, '| step:', text('step'), '| log:', c('log').window_text(), '| yuna:', y.log, y.errors, flush=True); bad.append('timeout ' + what); return False
+    print('TIMEOUT', what, '| step:', text('step'), '| log:', details(), '| yuna:', y.log, y.errors, flush=True); bad.append('timeout ' + what); return False
 def finish(what, s=240): return wait(lambda: c('update').is_enabled(), s, what)
 def go(button, what, says, s=240):
     c(button).click(); time.sleep(1); finish(what, s); check(says in text('step'), f'{what}: {text("step")!r}')
@@ -41,7 +42,6 @@ def backups(): return [f for f in os.listdir(folder) if f.endswith('.bin')] if o
 shot('1-start')
 # 1. click first, plug in later; the whole first update from the running maker's firmware, driver setup included
 c('update').click(); time.sleep(2); check('Waiting for Yuna' in text('step'), 'waits for the cable'); shot('2-waiting')
-y.flash[0x1E0000:0x200000] = os.urandom(0) + b'\xff' * 0x20000
 before = bytes(y.flash); t = time.time(); y.plug()
 wait(lambda: 'Installing' in text('step'), 200, 'installing'); shot('3-installing')
 finish('first update'); print(f'took {time.time() - t:.0f} s'); shot('4-done')
@@ -49,14 +49,14 @@ check('Juna is installed and checked. She restarted and reports the right versio
 check(bytes(y.flash[:len(juna)]) == juna and y.flash[0xE0000:] == before[0xE0000:], 'Juna on the chip, settings untouched')
 check(len(backups()) == 1 and open(os.path.join(folder, backups()[0]), 'rb').read() == before[:0xE0000], 'backup is exact: ' + str(backups()))
 check(b'YUNA-UPDOFF' in y.disk and b'YUNA    UPD' not in y.disk, 'YUNA.UPD set aside'); check('b' in y.log, 'switched over the serial port, without the button')
-print(c('log').window_text())
+print(details())
 # 2. nothing to do
 go('update', 'again', 'already installed')
 # 3. settings
 c('settings').click()
-d = app.window(title='Start-up settings') if False else w.child_window(title='Start-up settings', control_type='Window')
+d = w.child_window(title='Start-up settings', control_type='Window')
 if wait(lambda: d.exists(), 120, 'settings window'):
-    ImageGrab.grab().save(os.path.join(shots, '5-settings.png'))
+    ImageGrab.grab().quantize(48).save(os.path.join(shots, '5-settings.png'))
     check(not d.child_window(auto_id='Babble').exists(), 'no Babble without Babble'); check(d.child_window(auto_id='Screen', control_type='ComboBox').selected_text() == 'String lights', 'default screen')
     d.child_window(auto_id='Screen', control_type='ComboBox').select('Scope'); d.child_window(auto_id='Power-on', control_type='ComboBox').select('Muted'); d.child_window(auto_id='Vibrato', control_type='ComboBox').select('24 cents')
     d.child_window(auto_id='ok').click(); finish('settings'); check('Saved.' in text('step'), 'settings: ' + text('step'))
@@ -68,8 +68,8 @@ c('update').click(); time.sleep(3); y.plug(boot=True); finish('resumed'); check(
 check(y.flash[0xE0000:0xE0040] == r, 'settings survive an interrupted install')
 # 5. her serial port does not answer: BOOT help, then the button works; restore the first backup
 y.unplug(); y.deaf = True; time.sleep(1); y.plug(); time.sleep(3)
-c('restore').click(); d = w.child_window(title='Restore', control_type='Window'); wait(lambda: d.exists(), 20, 'restore window')
-ImageGrab.grab().save(os.path.join(shots, '7-restore.png')); d.child_window(auto_id='ok').click()
+c('restore').click_input(); d = w.child_window(title='Restore', control_type='Window'); wait(lambda: d.exists(), 20, 'restore window')
+ImageGrab.grab().quantize(48).save(os.path.join(shots, '7-restore.png')); d.child_window(auto_id='ok').click()
 wait(lambda: 'did not switch' in text('step'), 120, 'BOOT help'); shot('8-boot-help'); y.deaf = False; y.plug(boot=True)
 finish('restore'); check('is back on Yuna' in text('step') and y.flash[:0xE0000] == before[:0xE0000], 'restore: ' + text('step'))
 # 6. a file open on her card; cancelling

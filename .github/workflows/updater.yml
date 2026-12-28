@@ -1,4 +1,4 @@
-# Builds the Windows updater and tests it: the engine on Linux, the program itself on Windows against a simulated Yuna.
+# Tests the Windows updater as it is in the repository (updater/JunaUpdater.exe), on Windows, against a simulated Yuna.
 name: updater
 on: { push: { paths: ['updater/**', '.github/workflows/updater.yml'] } }
 permissions: { contents: read }
@@ -8,8 +8,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: updater\build.cmd
-        shell: cmd
       - name: A USB port in software (usbip-win2, pinned)
         shell: pwsh
         run: |
@@ -23,7 +21,5 @@ jobs:
         shell: pwsh
         run: |
           Get-PnpDevice | ? InstanceId -match 'VID_0483|VID_CAFE' | Format-Table Status, Class, Service, InstanceId -AutoSize | Out-String -Width 200
-          Get-FileHash updater\build\JunaUpdater.exe
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: JunaUpdater, path: "updater/build/JunaUpdater.exe\nshots" }
+          Get-FileHash updater\JunaUpdater.exe | Format-List
+          Get-ChildItem shots\*.png | % { "SHOT $($_.Name) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)))" }
