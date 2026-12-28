@@ -21,7 +21,7 @@ namespace JunaUpdater
         }
         public static TableLayoutPanel Column()
         {
-            return new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, Padding = new Padding(24, 20, 24, 20) };
+            return new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Location = new Point(0, 0), Padding = new Padding(24, 20, 24, 20) };
         }
         public static void Window(Form f, string title)
         {
