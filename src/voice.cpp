@@ -420,7 +420,7 @@ static void BabbleStart(void)                 // silent here: everything from re
     bab.Reset();
     for(int n=0;n<5;n++) babF[n] = KlattReson();
     babNose = babZero = babH1 = babH2 = KlattReson(); babNose.Set(270.f, 100.f);
-    babN = 0; babRise = false; babGate = (GATE_PORT->IDR & GATE_PIN) != 0;
+    babN = 0; babRise = babGate = false;
     babSem = babOrn = babOrnT = babAv = babAh = babAf = babX1 = babD1 = babNx1 = babNx2 = 0.f; babZa = 1.f; babG1 = 0.f;
 }
 static __attribute__((noinline)) void BabbleControl(void)                 // every kBabStep samples: the next step of the mouth, and its filters
@@ -454,7 +454,15 @@ static __attribute__((noinline)) float BabbleTract(float s)               // eve
     return y * 0.42f + 1.5f * ((p1 - h1)*babG1 + (p2 - h2)*f.a2*0.10f);
 }
 
-static int blendI = -1; static float blendT = -1.f;   // the VOICE blend that is loaded (shared by both versions below)
+static int blendI = -1; static float blendT = -1.f;   // the VOICE blend that is loaded
+static struct {                                        // filter states and levels inside the loop, for the syllables mostly. One set
+    int   thK = 0; float thF = 0.f;                                       // THROAT whistle
+    float h2 = 0.f, sylLp3 = 0.f, m1 = 0.f, m2 = 0.f, eV = 0.f, eM = 0.f, gH = 1.f, b1 = 0.f;
+    float b2 = 0.f, eB = 0.f, s1a = 0.f, s1b = 0.f, s1x1 = 0.f, s1x2 = 0.f, s2a = 0.f, s2b = 0.f;
+    float s2x1 = 0.f, s2x2 = 0.f, s3a = 0.f, s3b = 0.f, s3x1 = 0.f, s3x2 = 0.f, s4a = 0.f, s4b = 0.f;
+    float s4x1 = 0.f, s4x2 = 0.f, d1 = 0.f, d2 = 0.f, p1a = 0.f, p1b = 0.f, p2a = 0.f, p2b = 0.f;
+    float x1 = 0.f, x2 = 0.f, e1 = 0.f, e2 = 0.f, eF = 0.f, eS = 0.f, eRef = 0.f, gL = 1.f;
+} kept;                                                // for both versions below, so changing over does not disturb them
 
 // Compiled twice. BAB = false is the synth without Babble, instruction for instruction what it was before there was one, so
 // that Babble cannot change her sound while it is off; BAB = true runs while Babble is on or being switched on or off.
@@ -568,7 +576,7 @@ template<bool BAB> static void voice_block(int32_t* out, int frames)
 
     // breath scale vs pitch: 1 at >= 200 Hz, falls to 0.35 at C1
     const float breathPitchK = curPitch >= 200.f ? 1.0f : (curPitch <= 33.f ? 0.35f : 0.35f + 0.65f * (curPitch - 33.f) / 167.f);
-    if(cur.throat > 0.001f){ static int thK = 0; static float thF = 0.f;   // wider (40 Hz) and steadier whistle
+    if(cur.throat > 0.001f){ int &thK = kept.thK; float &thF = kept.thF;   // wider (40 Hz) and steadier whistle
         float f0b = curPitch > 40.f ? curPitch : 40.f; float kf = curFormant[1] / f0b;
         if(thK == 0 || kf > thK + 0.9f || kf < thK - 0.9f) thK = (int)(kf + 0.5f);         // hysteresis: no harmonic hopping (chirp)
         if(thK < 3) thK = 3; if(thK > 16) thK = 16;
@@ -598,8 +606,8 @@ template<bool BAB> static void voice_block(int32_t* out, int frames)
           clkKick -= clkKick * clkKickCoef; clkKickS += (clkKick - clkKickS) * 0.00149f; }
         float wah = 1.0f + kClkWahDepth * clkKickS;
         if(speak){
-            const bool g = (GATE_PORT->IDR & GATE_PIN) != 0;
-            if((jackMask & kJackGate) ? (g && !babGate) : (clkSinceEdge == 1)) babRise = true;
+            const bool gp = (jackMask & kJackGate) != 0, g = gp && (GATE_PORT->IDR & GATE_PIN) != 0;   // (a gate that is already high when she
+            if(gp ? (g && !babGate) : (clkSinceEdge == 1)) babRise = true;                               // starts, or when its cable goes in, counts)
             babGate = g;
             if(babN == 0) BabbleControl();
             if(++babN >= kBabStep) babN = 0;
@@ -638,8 +646,8 @@ template<bool BAB> static void voice_block(int32_t* out, int frames)
                 sylLpN += (n - sylLpN) * aa;
                 const float bx = (t - C.pre) / C.burst; const float be = sinf(3.1415927f * bx);   // smooth rise and fall (the instant start clicked)
                 float bn = sylLpN;                                         // B: low-passed puff
-                if(C.burstHz > 1200.f){ static float h2 = 0.f; const float hp1 = n - sylLpN; h2 += (hp1 - h2) * aa; bn = (hp1 - h2) * 1.8f; }   // D: 2-pole high-pass, a crisp 't/d' tick
-                { static float sylLp3 = 0.f; const float a2 = 6.2831853f * (C.burstHz > 1200.f ? kSylTune[6] : 4500.f) / sr, c2 = a2 / (1.0f + a2);
+                if(C.burstHz > 1200.f){ float &h2 = kept.h2; const float hp1 = n - sylLpN; h2 += (hp1 - h2) * aa; bn = (hp1 - h2) * 1.8f; }   // D: 2-pole high-pass, a crisp 't/d' tick
+                { float &sylLp3 = kept.sylLp3; const float a2 = 6.2831853f * (C.burstHz > 1200.f ? kSylTune[6] : 4500.f) / sr, c2 = a2 / (1.0f + a2);
                   sylLp2 += (bn - sylLp2) * c2; sylLp3 += (sylLp2 - sylLp3) * c2; bn = sylLp3 * 1.6f; }   // 2-pole, makeup for the lost level                                                   // cut the burst above ~5 kHz (the 12-20 kHz part was the 'tss')
                 sylNoise = bn * (C.burstHz < 1000.f ? 0.50f : kSylTune[1]) * be * be; }   // be^2: no corner at the start (no click on D); low-passed only, so it thumps instead of hissing
             const float fc[3] = { C.f1, C.f2, C.f3 };
@@ -744,24 +752,24 @@ template<bool BAB> static void voice_block(int32_t* out, int frames)
         sylLvlS += (sylLvl - sylLvlS) * (sylFast ? 0.0104f : 0.00139f);   // ~2 ms for nasals/stops (the 15 ms ramp blurred the release into an 'l')
         {   // murmur: a 2-pole low-pass (~320 Hz) while the mouth is closed, then the cutoff sweeps open to ~13 kHz.
           // Sweeping (not crossfading) keeps the hum and the vowel in phase, so there is no dip between them.
-          static float m1 = 0.f, m2 = 0.f;
+          float &m1 = kept.m1, &m2 = kept.m2;
           sylMurS += (sylMur - sylMurS) * 0.0104f;
           const float fc = 320.f * exp2f(5.3f * (1.0f - sylMurS));
           const float a = 6.2831853f * (fc < 16000.f ? fc : 16000.f) / sr, c = a / (1.0f + a);
           m1 += (voice - m1) * c; m2 += (m1 - m2) * c;
-          static float eV = 0.f, eM = 0.f;                                   // level match: the hum, and every step of the
+          float &eV = kept.eV, &eM = kept.eM;                                   // level match: the hum, and every step of the
           eV += (voice * voice - eV) * 0.004f; eM += (m2 * m2 - eM) * 0.004f;  // opening, sits at the vowel's own level (no dip, no bump)
           const bool nasNew = (selSyl == 1 && kSylTune[7] > 0.5f);
           if(sylMurS > 0.001f && !nasNew){ const float o = 1.0f - sylMurS, w = o * o * o * o;
-              static float gH = 1.f;                                     // hum gain, measured while closed, eased out as it opens
+              float &gH = kept.gH;                                     // hum gain, measured while closed, eased out as it opens
               if(sylMurS > 0.95f){ float g = sqrtf((eV + 1e-9f) / (eM + 1e-9f)); g = g < 1.f ? 1.f : (g > 6.f ? 6.f : g); gH = g; }
               const float g = 1.0f + (gH - 1.0f) * sylMurS * sylMurS;
               float hum = (kSylTune[5] > 0.5f ? m2 : voice) * g;
-              if(selSyl == 1){ static float b1 = 0.f, b2 = 0.f;   // /n/: ~2.6 kHz band of the voice under the hum
+              if(selSyl == 1){ float &b1 = kept.b1, &b2 = kept.b2;   // /n/: ~2.6 kHz band of the voice under the hum
                   const float w0 = 6.2831853f * 2600.f / sr, al = sinf(w0) / (2.f * 3.0f), a0 = 1.f + al;
                   const float y = (al * voice - al * nB2 + 2.f * cosf(w0) * b1 - (1.f - al) * b2) / a0;   // RBJ band-pass, Q 3
                   nB2 = nB1; nB1 = voice; b2 = b1; b1 = y;
-                  static float eB = 0.f; eB += (y * y - eB) * 0.004f;
+                  float &eB = kept.eB; eB += (y * y - eB) * 0.004f;
                   float gb = sqrtf(eV * 0.05f / (eB + 1e-9f)); gb = gb > 40.f ? 40.f : gb;   // F3 band ~13 dB under the hum
                   hum += y * gb * kSylTune[0]; }
               voice = hum * (1.0f - w) + voice * w; }
@@ -769,8 +777,7 @@ template<bool BAB> static void voice_block(int32_t* out, int frames)
               // /n/ modelled on a recorded female "nah": the murmur is the voice itself (F1 parked at ~250 Hz)
               // with the 600-2000 Hz region cancelled (~35-45 dB in the recording) and 3-4 kHz pulled down; 2-3 kHz and
               // the low end are kept. Opening = fading the cuts out, so hum and vowel stay one continuous signal.
-              static float s1a=0.f,s1b=0.f,s1x1=0.f,s1x2=0.f, s2a=0.f,s2b=0.f,s2x1=0.f,s2x2=0.f,
-                           s3a=0.f,s3b=0.f,s3x1=0.f,s3x2=0.f, s4a=0.f,s4b=0.f,s4x1=0.f,s4x2=0.f;
+              float &s1a = kept.s1a, &s1b = kept.s1b, &s1x1 = kept.s1x1, &s1x2 = kept.s1x2, &s2a = kept.s2a, &s2b = kept.s2b, &s2x1 = kept.s2x1, &s2x2 = kept.s2x2, &s3a = kept.s3a, &s3b = kept.s3b, &s3x1 = kept.s3x1, &s3x2 = kept.s3x2, &s4a = kept.s4a, &s4b = kept.s4b, &s4x1 = kept.s4x1, &s4x2 = kept.s4x2;
               auto bpf = [&](float in, float f, float q, float& ya, float& yb, float& xa, float& xb){
                   const float w0 = 6.2831853f * f / sr, al = sinf(w0) / (2.f * q), a0 = 1.f + al;
                   const float y = (al * in - al * xb + 2.f * cosf(w0) * ya - (1.f - al) * yb) / a0;
@@ -783,7 +790,7 @@ template<bool BAB> static void voice_block(int32_t* out, int frames)
               y -= k * bpf(y, 1150.f, 1.4f, s2a, s2b, s2x1, s2x2);
               y -= k * bpf(y, 1600.f, 1.4f, s3a, s3b, s3x1, s3x2);
               y -= k * 0.9f * bpf(y, 3600.f, 2.0f, s4a, s4b, s4x1, s4x2);
-              { static float d1 = 0.f, d2 = 0.f; const float tr = sylSince / sr - kCons[1].pre;   // the fast F1 jump makes the
+              { float &d1 = kept.d1, &d2 = kept.d2; const float tr = sylSince / sr - kCons[1].pre;   // the fast F1 jump makes the
                 const float T = kSylTune[13];                                    // upper formants ring (a ~2.5-3 kHz 'beep'); a low-pass that
                 const float fcd = (tr > 0.f && tr < T) ? 1500.f * exp2f(3.0f * tr / T) : 16000.f;   // opens 1.5 -> 12 kHz over T hides it
                 const float wd = 6.2831853f * (fcd < 16000.f ? fcd : 16000.f) / sr, cd = wd / (1.0f + wd);
@@ -794,7 +801,7 @@ template<bool BAB> static void voice_block(int32_t* out, int frames)
                 sylBw = (tr > -0.005f && tr < 0.060f) ? (tr < 0.f ? 1.f : 1.0f - tr / 0.060f) : 0.f; }
               voice = y; }
           else if(nasNew && sylSince < (uint32_t)((kCons[1].pre + 0.20f) * sr)){            // /n/ as nasal resonances: a ~270 Hz nasal pole plus a weak ~2.5 kHz
-              static float p1a = 0.f, p1b = 0.f, p2a = 0.f, p2b = 0.f, x1 = 0.f, x2 = 0.f, e1 = 0.f, e2 = 0.f;   // band, nothing between
+              float &p1a = kept.p1a, &p1b = kept.p1b, &p2a = kept.p2a, &p2b = kept.p2b, &x1 = kept.x1, &x2 = kept.x2, &e1 = kept.e1, &e2 = kept.e2;   // band, nothing between
               auto bp = [&](float f, float q, float& ya, float& yb){ const float w0 = 6.2831853f * f / sr, al = sinf(w0) / (2.f * q), a0 = 1.f + al;
                   const float y = (al * voice - al * x2 + 2.f * cosf(w0) * ya - (1.f - al) * yb) / a0; yb = ya; ya = y; return y; };
               const float q1 = bp(270.f, 2.0f, p1a, p1b), q2 = bp(2500.f, 4.0f, p2a, p2b); x2 = x1; x1 = voice;
@@ -808,7 +815,7 @@ template<bool BAB> static void voice_block(int32_t* out, int frames)
         {   // sweep leveller: the consonant's formant sweep rings up to ~2x as it crosses the low harmonics (the pop
           // between syllables). At each syllable start, latch her level just before it, and hold the sweep to that level
           // until the vowel has opened. Plain vowels and RAW are never touched.
-          static float eF = 0.f, eS = 0.f, eRef = 0.f, gL = 1.f;
+          float &eF = kept.eF, &eS = kept.eS, &eRef = kept.eRef, &gL = kept.gL;
           const float e2 = voice * voice;
           eF += (e2 - eF) * 0.00519f; eS += (e2 - eS) * 0.00052f;
           if(sylSince == 0) eRef = eS;
@@ -928,8 +935,10 @@ template<bool BAB> static void voice_block(int32_t* out, int frames)
 extern "C" void voice_process(int32_t* out, int frames)
 {
     if(babFade <= 0.f && babOn != (babSet != 0)){                            // faded out: change over
+        static float agcSynth = 0.20f;
         babOn = !babOn; lpgEnv = 0.0f;
-        if(babOn) BabbleStart(); }
+        if(babOn){ agcSynth = agcEnv; BabbleStart(); }
+        else agcEnv = agcSynth; }                                           // she may have been silent: without this the auto-level comes back too loud
     if(babOn || babSet != 0 || babFade < 1.0f) voice_block<true>(out, frames);
     else                                       voice_block<false>(out, frames);
 }

@@ -47,6 +47,14 @@ int main(void) {
     CHECK(b.sp.idle && loud() == 0);
     ms(d / 20.f, Babble::GATE, true, false); for (int i = 0; i < 900; i++) ms(d / 20.f, Babble::GATE, false, false);   // shorter than a control step
     CHECK(b.sp.idle); }
+  // short gates and triggers: the vowel is always heard, for 30 ms or more
+  for (int d = 0; d <= 20; d++) for (int g = 1; g <= 120; g += 17) {
+    start(); int none = 0;
+    for (int k = 0; k < 60; k++) { int v = 0; for (int i = 0; i < 700; i++) { ms(d / 20.f, Babble::GATE, i == 0, i < g); v += !b.sp.idle && b.sp.i >= b.sp.vowEnd - 1 && b.sp.i < b.sp.codaAt && b.sp.c.av > .3f; } none += v < 30; }
+    CHECK(none == 0); }
+  // the knob turned in the middle of a phrase: the new dialect's sounds within a word (a rolled R is only in Rolling)
+  for (int k = 0; k < 200; k++) { start(); b.rng = 77 + k; int n = 0; for (int i = 0; i < 1500 + 40 * k; i++) ms(1, Babble::GATE, i % 300 == 0, i % 300 < 200);
+    for (int i = 0; i < 3000 && b.phAt != Babble::Place(.667f); i++) { ms(.667f, Babble::GATE, i % 300 == 0, i % 300 < 200); n += i % 300 == 0; } CHECK(n <= 8); }
   // on a clock: a syllable each pulse, words get their endings, never faster than she can talk, and it ends when the clock does
   for (int d = 0; d <= 20; d++) { static const int P[6] = {5, 21, 100, 250, 600, 3000};
     for (int p = 0; p < 6; p++) { start(); int syl = 0, coda = 0; const int T = P[p] * 40 < 12000 ? 12000 : P[p] * 40;

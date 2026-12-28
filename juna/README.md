@@ -29,7 +29,7 @@ touch blank.img                               # empty settings flash
 run demo ../../build/yuna_voice.bin syms.txt 55 card.img blank.img; cat demo.log
 python3 vid2.py demo.mp4
 ```
-`python3 babble.py` instead of `demo.py` makes the Babble demo (57 s).
+`python3 babble.py` instead of `demo.py` makes the Babble demo; give `run` 58 instead of 55 seconds.
 
 ### How much of the chip the voice needs
 `voicebench` calls the audio routine of the real firmware file directly, with scripted knobs, cables and gates, and writes its

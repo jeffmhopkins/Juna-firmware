@@ -14,8 +14,8 @@
   - The defaults are the 1.0.0 behaviour (vibrato 12 cents, glide 60 ms, the first choice of the others). Changes are kept across power-off, saved when the menu closes.
 - New **Babble** mode, in the menu, off by default: she speaks a made-up language. VOWEL (knob or CV) picks the dialect:
   Lullaby, Bright, Storyteller (12 o'clock), Rolling, Hushed, Bouncy.
-  - GATE: each gate sings a syllable, held as long as the gate. CLOCK without GATE: a syllable each pulse, at most one every
-    80 ms; she stops 4 s after the last pulse. Neither: she talks at her own pace, and her pitch moves like speech.
+  - GATE: each gate sings a syllable, held as long as the gate (in Bright and Bouncy a long one gets a second syllable). CLOCK without GATE: a syllable each pulse, at most one every
+    80 ms; after the last pulse she finishes the note (held 4 s at most). Neither: she talks at her own pace, and her pitch moves like speech.
   - A lot: every note. Some / A little: about half / a fifth of the words, plain vowels between; by herself, longer rests.
   - PITCH, CHORD, VOICE, glide and vibrato work as before. Note tail, CHOP's hits and the VOWEL knob's own syllables and RAW
     do not apply. The birds' beaks and the bulbs follow the vowel she is saying, and Display shows the dialect.

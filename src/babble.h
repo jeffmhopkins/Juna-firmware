@@ -130,9 +130,9 @@ struct Speaker {
         if(idle) return;
         t += dt*speed;
         while(i < n){ const Seg& s = q[i]; float ms = s.ms;
-            if(s.hold || (rel && i < codaAt && i >= codaAt - 2 && ms > 1e8f)) ms = rel ? fminf(t, 60.f) : 1e9f;
+            if(s.hold) ms = rel ? fmaxf(fminf(t, 1e8f), 60.f) : 1e9f;     // until the note ends, but 60 ms however short it is
             if(t < ms) break;
-            t -= ms; if(t < 0 || t > 50) t = 0; from = c; i++; }
+            t -= ms; if(t > 50) t = 0; from = c; i++; }
         if(i >= n){ idle = true; c.av = c.ah = c.af = 0; return; }
         const Seg& s = q[i]; float u = s.tr <= 0 ? 1.f : t/s.tr; u = u > 1 ? 1 : u; const float su = u*u*(3 - 2*u);
         for(int k=0;k<3;k++){ c.F[k] = from.F[k] + (s.F[k] - from.F[k])*su; c.B[k] = from.B[k] + (s.B[k] - from.B[k])*u; }
@@ -199,7 +199,7 @@ struct Babble {
     Syllable ph[kPhrase], cur = {}; bool phW[kPhrase], plain = false;     // the phrase; which syllables begin a word
     uint8_t plainNu = AA;
     int nph = 0, iph = 0, lastW = -1, A = 0; float fr = 0;                // A, fr: between dialects A and A + 1
-    bool question = false, need = true, pend = false, wasFree = false; float pause = 0;
+    bool question = false, need = true, pend = false, wasFree = false; float pause = 0, phAt = 0; // phAt: where VOWEL was when the phrase was made up
     float semi = 0, semiE = 0, semiT = 0, vlen = 200;                     // the tune, in semitones around her note
     uint32_t clkT = kClkGone, clkP = kClkGone;                            // ms since the last clock pulse that was sung, and between the two before
 
@@ -239,7 +239,9 @@ struct Babble {
                 nph++; } }
         iph = 0; question = U() < D.ask; }
     void Next(float knob, bool sing){                                     // the next syllable
-        Knob(knob); if(need){ NewPhrase(); need = false; }
+        Knob(knob);
+        const float at = Place(knob);
+        if(need || (phW[iph] && fabsf(at - phAt) > .6f)){ NewPhrase(); need = false; phAt = at; }                      // another dialect: from the next word on
         cur = ph[iph]; const bool last = iph == nph - 1, wend = last || phW[iph+1], stressed = cur.stress;
         if(phW[iph]){ plain = sing && chance < 1.f && U() >= chance; plainNu = cur.nu; }
         if(plain && sing){ cur.on[0] = cur.on[1] = cur.co[0] = cur.co[1] = NONE; cur.nu = plainNu; }                 // babbling less: this word is only its vowel
@@ -255,7 +257,7 @@ struct Babble {
         sp.Start(cur, sing, vlen, nx, stressed ? 1.f : D.soft, last || (sing && wend));
         if(!sing){ sp.speed = fminf(1.35f, fmaxf(.75f, D.speed)); for(int k=sp.vowEnd-1;k<sp.codaAt;k++) sp.q[k].ms *= sp.speed; }
         since = 0; iph++; pause = 0; pend = false;
-        if(last){ need = true; pause = (300.f + 320.f*U())/D.speed*rest; } }
+        if(last){ need = true; pause = (300.f + 320.f*U())/D.speed; } }
     // once a millisecond. FREE: nothing is patched, she talks by herself. GATE: rise = a new note, gate = it is held.
     // CLOCK: rise = a pulse; its note is held for most of the time to the next one, so there is room for a word's ending
     void Step(float knob, Mode mode, bool rise, bool gate){
@@ -269,7 +271,7 @@ struct Babble {
         const bool free = mode == FREE;
         if(free){
             if(!wasFree){ sp.Release(); pend = false; low = 0; }          // a cable came out: let go of the note
-            if(sp.idle){ if(need && pause > 0 && since > 5) pause -= 1.f; else Next(knob, false); } }
+            if(sp.idle){ if(need && pause > 0 && since > 5) pause -= 1.f/rest; else Next(knob, false); } }
         else {
             if(rise){ if(sp.InCoda()){ pend = true; sp.speed = 2.f; } else Next(knob, true); }                       // finish the last word's ending first, quickly
             if(pend && (sp.idle || sp.i >= sp.n - 1))Next(knob, true);

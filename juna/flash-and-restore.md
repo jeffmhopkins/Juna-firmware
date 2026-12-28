@@ -6,7 +6,7 @@ You need a USB-C cable that carries data, a computer, and ideally a microSD card
 
 | File | What it is |
 |---|---|
-| `juna.bin` | Juna, your firmware: the maker's 1.0.0 source plus the String lights screen, the SHH menu and Babble mode. It replaces the earlier `yuna-string-lights.bin`. |
+| `juna.bin` | Juna, your firmware (delete any older `juna.bin` from your computer first; in this one the SHH menu lists Babble): the maker's 1.0.0 source plus the String lights screen, the SHH menu and Babble mode. It replaces the earlier `yuna-string-lights.bin`. |
 | `my-yuna-backup.bin` | You make this in step 2. It is an exact copy of the firmware on your module today, and your first choice for going back. |
 | Official file | On the maker's release page: https://github.com/wjuseck/yuna-firmware/releases/latest. Download the `.bin` before you start. |
 | `yuna-1.0.0-rebuilt-from-source.bin` | Last resort: the maker's unmodified 1.0.0 source, compiled by Claude. It is not the maker's own file. |
@@ -106,10 +106,10 @@ The menu does not open while a computer has her card.
 
 ### Babble
 
-With Babble on, the **VOWEL** knob or its CV jack picks the dialect. From left to right: Lullaby, Bright, Storyteller (12 o'clock), Rolling, Hushed, Bouncy. A new dialect starts with the next syllable, and the Display screen shows its name.
+With Babble on, the **VOWEL** knob or its CV jack picks the dialect. From left to right: Lullaby, Bright, Storyteller (12 o'clock), Rolling, Hushed, Bouncy. A new dialect takes over from the next word or so, and the Display screen shows its name at once.
 
-- **GATE patched:** each gate sings a syllable for as long as the gate lasts.
-- **Only CLOCK patched:** each pulse sings a syllable. Very fast clocks skip pulses, at most one syllable every 80 ms. She stops about 4 seconds after the clock does.
+- **GATE patched:** each gate sings a syllable for as long as the gate lasts. In Bright and Bouncy a long gate gets a second syllable after about a quarter of a second.
+- **Only CLOCK patched:** each pulse sings a syllable. Very fast clocks skip pulses, at most one syllable every 80 ms. When the clock stops she finishes the note and goes quiet, within about 4 seconds at most.
 - **Neither patched:** she talks by herself, and PITCH sets where her voice sits.
 
 *A lot* puts a syllable on every note. *Some* and *A little* leave more notes as plain vowels, or longer rests when she talks by herself. Note tail has no effect while Babble is on. The setting is kept, so with Babble on she starts talking at power-on unless Power-on is set to Muted, a GATE or CLOCK cable is in, or a face screen has the lever at chat.
