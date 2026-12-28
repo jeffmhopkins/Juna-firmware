@@ -291,7 +291,7 @@ struct Babble {
             if(pend && (sp.idle || sp.i >= sp.n - 1))Next(knob, true);
             if(!gate && !pend) sp.Release();
             low = gate ? 0 : low + 1; if(low == (mode == CLOCK ? (uint32_t)kClkGone : 450u)) need = true;                      // a rest ends the phrase
-            if(gate && !pend && !plain && D.split > .3f && since == (uint32_t)(D.splitT*1000) && Quick() > D.splitT*1000 + 180.f && !need && !phW[iph]) Next(knob, true); }
+            if(gate && !pend && !plain && D.split > .3f && since == (uint32_t)(D.splitT*1000) && Quick() > D.splitT*1000 + 60.f && !need && !phW[iph]) Next(knob, true); }
         wasFree = free;
         sp.Tick(1.f);
         const float u = vlen > 0 ? fminf(1.f, since/(vlen + 80.f)) : 1; semiT = semi + (semiE - semi)*u; }
