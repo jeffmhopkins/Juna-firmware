@@ -5,3 +5,6 @@ blank.img
 demo.*
 !demo.py
 *.img
+voicebench
+off.*
+on.*

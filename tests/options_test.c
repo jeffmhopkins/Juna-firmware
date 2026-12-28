@@ -8,7 +8,7 @@ __typeof__(st) st; menu_t menu; bool shushed; uint8_t scr_mode = SCR_LIGHTS;
 const char* const kScrName[SCR_N] = {"a", "b", "c", "d", "e", "f"};
 float vib_x, glide_x;
 static float rate, tail; static bool always, whole, flash_ok = true;
-static int calls, saves; static uint8_t flash[SET_NPREFS];
+static int calls, saves, babble; static uint8_t flash[SET_NPREFS];
 void vibrato_set(float x) { vib_x = x; calls++; }
 void glide_set(float x) { glide_x = x; calls++; }
 void vib_step(void) { vibrato_set(vib_x < 1.f ? 1.f : 0.f); }
@@ -19,10 +19,11 @@ void voice_set_vibrato_rate(float hz) { rate = hz; calls++; }
 void voice_set_glide_always(bool on) { always = on; calls++; }
 void voice_set_tail(float mul) { tail = mul; calls++; }
 void voice_set_clock_chord(bool w) { whole = w; calls++; }
+void voice_set_babble(int a) { babble = a; calls++; }
 void settings_prefs(uint8_t v[SET_NPREFS]) { memcpy(v, flash, sizeof flash); }
 bool settings_save_prefs(const uint8_t v[SET_NPREFS]) { saves++; if (flash_ok) memcpy(flash, v, sizeof flash); return flash_ok; }
 extern void options_forget(void);
-static void power_on(void) { vib_x = glide_x = .5f; rate = 0; tail = 1; always = whole = shushed = false; calls = saves = 0; options_forget(); options_load(); }
+static void power_on(void) { vib_x = glide_x = .5f; rate = 0; tail = 1; babble = 0; always = whole = shushed = false; calls = saves = 0; options_forget(); options_load(); }
 static void step(int slot) { const int r = option_row(slot); CHECK(menu_def.item[r].kind == MK_VALUE); option_step(r); }
 
 int main(void) {
@@ -35,18 +36,19 @@ int main(void) {
   for (int i = 0; i < 4; i++) { step(OPT_TAIL); CHECK(tail == L[i]); }
   step(OPT_GLIDE_STYLE); CHECK(always); step(OPT_GLIDE_STYLE); CHECK(!always);
   step(OPT_CLK_CHORD); CHECK(whole); step(OPT_CLK_CHORD); CHECK(!whole);
+  for (int i = 1; i <= 4; i++) { step(OPT_BABBLE); CHECK(babble == (i & 3)); }
   step(OPT_POWER_ON); CHECK(!shushed); step(OPT_POWER_ON);                             // only at the next power-on
   step(OPT_VIB); CHECK(vib_x == 1.f); step(OPT_GLIDE); CHECK(glide_x == 1.f);
   // one save for all of it; a failed one is tried again at the next close
-  power_on(); step(OPT_VIB_RATE); step(OPT_TAIL); step(OPT_TAIL); step(OPT_GLIDE_STYLE); step(OPT_CLK_CHORD); step(OPT_POWER_ON); step(OPT_VIB); step(OPT_GLIDE);
+  power_on(); step(OPT_BABBLE); step(OPT_BABBLE); step(OPT_VIB_RATE); step(OPT_TAIL); step(OPT_TAIL); step(OPT_GLIDE_STYLE); step(OPT_CLK_CHORD); step(OPT_POWER_ON); step(OPT_VIB); step(OPT_GLIDE);
   flash_ok = false; options_save(); flash_ok = true; CHECK(saves == 1); options_save(); CHECK(saves == 2); options_save(); CHECK(saves == 2);
-  power_on(); CHECK(rate == 3 && tail == 4 && always && whole && shushed && vib_x == 1.f && glide_x == 1.f); options_save(); CHECK(saves == 0);
+  power_on(); CHECK(babble == 2 && rate == 3 && tail == 4 && always && whole && shushed && vib_x == 1.f && glide_x == 1.f); options_save(); CHECK(saves == 0);
   // back to the first choice is a choice too, and is kept
   step(OPT_POWER_ON); step(OPT_CLK_CHORD); options_save(); power_on(); CHECK(!shushed && !whole && always);
   // any byte in the log: in range or ignored
   for (int b = 0; b < 256; b++) {
     memset(flash, b, sizeof flash); power_on();
-    CHECK(rate >= 0 && rate <= 7 && tail >= .5f && tail <= 4 && vib_x >= 0 && vib_x <= 1 && glide_x >= 0 && glide_x <= 1);
+    CHECK(babble >= 0 && babble <= 3 && rate >= 0 && rate <= 7 && tail >= .5f && tail <= 4 && vib_x >= 0 && vib_x <= 1 && glide_x >= 0 && glide_x <= 1);
     if (b == 0 || b == 255) CHECK(calls == 0 && vib_x == .5f);
     options_save(); CHECK(saves == 0);
     static uint8_t fb[240 * 240 * 2];

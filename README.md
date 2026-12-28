@@ -1,6 +1,6 @@
 # Yuna firmware
 
-> **This fork is Juna**, an unofficial build of Yuna 1.0.0 with a String lights screen and a menu on the SHH button.
+> **This fork is Juna**, an unofficial build of Yuna 1.0.0 with a String lights screen, a menu on the SHH button and a Babble mode.
 > It is not made or supported by Living Music Machines. Firmware file and install steps: [`juna/`](juna/README.md).
 > The original is [wjuseck/yuna-firmware](https://github.com/wjuseck/yuna-firmware).
 

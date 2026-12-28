@@ -184,7 +184,7 @@ void lights_step(uint32_t now) {
   if (lcd_dma_busy() || now - lights_t < 33) return;           // ~30 fps
   if (!lights_bg_ok) { li_reset(); li_background(vb[2]); lights_bg_ok = true; }
   voice_status_t v; voice_get_status(&v);
-  const li_input_t in = {v.pitch_hz, v.chord_name, li_vowel_from_knob(g_knob[3], (st.jacks & JACK_VOWEL_CV) != 0), v.level, v.onsets};
+  const li_input_t in = {v.pitch_hz, v.chord_name, v.mouth >= 0.f ? v.mouth : li_vowel_from_knob(g_knob[3], (st.jacks & JACK_VOWEL_CV) != 0), v.level, v.onsets};
   li_step(&in, now - lights_t);
   lights_t = now;
   lights_buf ^= 1;

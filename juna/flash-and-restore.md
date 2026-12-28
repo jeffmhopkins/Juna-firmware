@@ -6,7 +6,7 @@ You need a USB-C cable that carries data, a computer, and ideally a microSD card
 
 | File | What it is |
 |---|---|
-| `juna.bin` | Juna, your firmware: the maker's 1.0.0 source plus the String lights screen and the SHH menu. It replaces the earlier `yuna-string-lights.bin`. |
+| `juna.bin` | Juna, your firmware (delete any older `juna.bin` from your computer first; in this one the SHH menu lists Babble): the maker's 1.0.0 source plus the String lights screen, the SHH menu and Babble mode. It replaces the earlier `yuna-string-lights.bin`. |
 | `my-yuna-backup.bin` | You make this in step 2. It is an exact copy of the firmware on your module today, and your first choice for going back. |
 | Official file | On the maker's release page: https://github.com/wjuseck/yuna-firmware/releases/latest. Download the `.bin` before you start. |
 | `yuna-1.0.0-rebuilt-from-source.bin` | Last resort: the maker's unmodified 1.0.0 source, compiled by Claude. It is not the maker's own file. |
@@ -30,7 +30,7 @@ Update mode is built into the chip and cannot be overwritten, so you can always 
 
 ## 2. Back up, then install
 
-Make the backup once, before the first install, and never overwrite it. Keep a second copy somewhere safe. If you already installed `yuna-string-lights.bin`, keep the backup you made before that and do not make a new one. If the backup itself gets cut short and you have not installed anything yet, delete the incomplete file and make it again.
+Make the backup once, before the first install, and never overwrite it. Keep a second copy somewhere safe. If you already installed `yuna-string-lights.bin` or an earlier `juna.bin`, keep the backup you made before that and do not make a new one. If the backup itself gets cut short and you have not installed anything yet, delete the incomplete file and make it again.
 
 To see a file's exact size, click it and press Cmd-I on a Mac. On Windows, right-click it, choose Properties, and read **Size**, not Size on disk.
 
@@ -90,6 +90,7 @@ Hold **SHH** for 2 seconds while she is running. Then:
 | Item | Choices | Good to know |
 |---|---|---|
 | Screen | The six screens | Juna and Juna + subtitles are the face |
+| Babble | **Off**, A lot, Some, A little | She sings and talks in a made-up language. See below |
 | Vibrato | Off, 3, 6, **12**, 24 or 48 cents | Or turn VOICE while the menu is open |
 | Vibrato speed | **By voice**, 3 to 7 Hz | Does nothing if Vibrato is off |
 | Glide | Off, 15, 30, **60**, 120 or 240 ms | Or turn PITCH while the menu is open |
@@ -103,6 +104,16 @@ Bold is the original behavior, and what you get until you change it. PITCH and V
 
 The menu does not open while a computer has her card.
 
+### Babble
+
+With Babble on, the **VOWEL** knob or its CV jack picks the dialect. From left to right: Lullaby, Bright, Storyteller (12 o'clock), Rolling, Hushed, Bouncy. A new dialect takes over from the next word or so, and the Display screen shows its name at once.
+
+- **GATE patched:** each gate sings a syllable for as long as the gate lasts. In Bright and Bouncy a long gate often goes on with one or more extra syllables, about every quarter of a second.
+- **Only CLOCK patched:** each pulse sings a syllable, and slow pulses in Bright and Bouncy often get extra ones too. Very fast clocks skip pulses, at most one syllable every 80 ms. When the clock stops she finishes the note and goes quiet, within about 4 seconds at most.
+- **Neither patched:** she talks by herself, and PITCH sets where her voice sits.
+
+*A lot* puts a syllable on every note. *Some* and *A little* leave more notes as plain vowels, or longer rests when she talks by herself (up to about 10 seconds with *A little*). Note tail has no effect while Babble is on. The setting is kept, so with Babble on she starts talking at power-on unless Power-on is set to Muted, a GATE or CLOCK cable is in, or a face screen has the lever at chat.
+
 ## 4. What to check
 
 Do this at low volume first.
@@ -111,6 +122,7 @@ Do this at low volume first.
 - All four knobs feel as quick as before, and the sound has no clicks.
 - A short tap on SHH mutes her, and holding it 2 seconds opens the menu.
 - After turning the case off and on, she comes back in String lights.
+- Turn Babble on, at A lot. Listen for clicks or dropouts in every dialect while the birds are on screen, with CHORD up and VOICE at a few places. This has only run in a simulator, so it is the first real test of its speed. If anything stutters, set Babble back to Off: she then sounds the same as without Babble.
 
 ## Going back
 
@@ -132,5 +144,5 @@ If you only want the face back and not the old firmware, pick **Juna** under Scr
 
 ## Good to know
 
-- Juna reports itself as version 1.0.0, so a newer official `YUNA.UPD` on the card will install over it and remove String lights and the menu. The official 1.0.0 will not install from the card. It needs the USB-C steps above.
+- Juna reports itself as version 1.0.0, so a newer official `YUNA.UPD` on the card will install over it and remove String lights, the menu and Babble. The official 1.0.0 will not install from the card. It needs the USB-C steps above.
 - The maker's one-year warranty excludes modifications. Ask them before you install if that matters to you.

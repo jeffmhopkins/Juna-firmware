@@ -16,7 +16,7 @@ def press(d,cap,after):
     caps.append((t,cap)); ev(t,"shh 1 0"); t+=d; ev(t,"shh 0 0"); t+=after
 def tap(after=450,c="Tap SHH: next"): press(110,c,after)
 press(2150,"Hold SHH 2 seconds: menu opens",900)
-tap(); press(800,"Hold SHH: pick Vibrato",700); tap(1100,"Tap SHH: change it"); tap(1100,"Tap SHH: change it"); press(800,"Hold SHH: done",600)
+tap(); tap(); press(800,"Hold SHH: pick Vibrato",700); tap(1100,"Tap SHH: change it"); tap(1100,"Tap SHH: change it"); press(800,"Hold SHH: done",600)
 tap(); press(800,"Hold SHH: pick Vibrato speed",700)
 for _ in range(5): tap(700,"Tap SHH: change it")
 press(800,"Hold SHH: done",600)

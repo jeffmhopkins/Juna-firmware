@@ -12,6 +12,7 @@
 //   lights.c    the String lights picture (no HAL; screen.c feeds it and sends it to the screen)
 //   card.c      the microSD card: mounting, hot-plug, firmware updates from the card, USB drive mode
 //   console.c   the USB serial console: status lines, the start-up report, developer keys
+//   babble.h    Babble: the made-up language voice.cpp speaks (no HAL)
 // Everything else (voice.cpp, face.c, periph.c, lcd.c, update.c, bus.c, ...) has its own header.
 #pragma once
 #include "board.h"
@@ -84,7 +85,7 @@ void panel_logic(void);
 bool rack_power_missing(void);                // USB power only: the analog section is off
 
 // ── options.c: what the SHH menu offers ──
-enum { OPT_NONE = 0, OPT_VIB, OPT_GLIDE, OPT_VIB_RATE, OPT_GLIDE_STYLE, OPT_TAIL, OPT_CLK_CHORD, OPT_POWER_ON, OPT_N };   // places in the settings log: add at the end, never reuse one
+enum { OPT_NONE = 0, OPT_VIB, OPT_GLIDE, OPT_VIB_RATE, OPT_GLIDE_STYLE, OPT_TAIL, OPT_CLK_CHORD, OPT_POWER_ON, OPT_BABBLE, OPT_N };   // places in the settings log: add at the end, never reuse one
 extern const menu_def_t menu_def;
 int option_row(int slot);                     // where an option is in the list
 void option_step(int row);

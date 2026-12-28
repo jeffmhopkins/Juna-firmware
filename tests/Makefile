@@ -12,11 +12,12 @@ YT = $(SRC)/ytext.c $(SRC)/fontaa.c $(SRC)/font8x16.c
 TK = build/testkey
 FW = ../build/yuna_voice.bin
 
-all: host_tests settings_sim xcheck psync_sim accent_test lines_test lights_test menu_test options_test
+all: host_tests settings_sim xcheck psync_sim accent_test lines_test lights_test menu_test options_test babble_test
 	./lines_test
 	./lights_test
 	./menu_test
 	./options_test
+	./babble_test
 	./psync_sim > build/psync_sim.log; tail -1 build/psync_sim.log
 	./accent_test
 	./host_tests
@@ -56,6 +57,9 @@ build/options/app.h: $(SRC)/app.h ; mkdir -p build/options && (sed -n '/^#define
 build/options/options.c: $(SRC)/options.c build/options/app.h ; (cat $<; echo "void options_forget(void) { memset(s_choice, 0, sizeof s_choice); }") > $@
 options_test: options_test.c options_stub.h build/options/options.c $(SRC)/menu.c $(YT)
 	$(CC) $(CFLAGS) -I. options_test.c build/options/options.c $(SRC)/menu.c $(YT) -lm -o $@
+# Babble: src/babble.h compiled as is, every dialect, on gates, on a clock and by herself
+babble_test: babble_test.cpp $(SRC)/babble.h
+	$(CXX) $(CFLAGS) babble_test.cpp -o $@
 build: ; mkdir -p build
-clean: ; rm -rf host_tests settings_sim xcheck psync_sim accent_test lines_test lights_test menu_test options_test fuzz build
+clean: ; rm -rf host_tests settings_sim xcheck psync_sim accent_test lines_test lights_test menu_test options_test babble_test fuzz build
 .PHONY: all clean
