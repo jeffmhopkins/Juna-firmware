@@ -108,7 +108,7 @@ struct Speaker {
         Add(s); }
     // sung: the vowel holds until Release(). Spoken: it lasts vms. next = the first sound of the syllable after this one
     void Start(const Syllable& y, bool sing, float vms, int next, float lvl, bool last){
-        const Vowel& v = kVow[y.nu]; n = i = 0; t = 0; from = c; idle = rel = false; speed = 1; vowF2 = v.a[1];
+        const Vowel& v = kVow[y.nu]; n = i = 0; t = vt = 0; from = c; idle = rel = false; speed = 1; vowF2 = v.a[1];
         if(y.on[0]){ Cons(y.on[0], v.a, false, 0, y.on[1]); if(y.on[1]) Cons(y.on[1], v.a, false, y.on[0], 0); }
         const int lastOn = y.on[1] ? y.on[1] : y.on[0];
         float tr = lastOn ? ((lastOn >= L && lastOn <= Y) ? 75 : (lastOn == HH ? 25 : 50)) : 40;

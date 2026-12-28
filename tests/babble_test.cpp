@@ -65,6 +65,10 @@ int main(void) {
     for (int k = 0; k < 30 * len; k++) { int v = 0; const int per = R[r][k % len]; for (int i = 0; i < per; i++) { ms(d / 20.f, g ? Babble::GATE : Babble::CLOCK, i == 0, i < per * g / 100); v += !b.sp.idle && b.sp.i >= b.sp.vowEnd - 1 && b.sp.i < b.sp.codaAt && b.sp.c.av > .25f; } none += k > len && v < 20; }
     if (none) printf("  dialect %.2f, rhythm %d, gate %d%%: %d without a vowel\n", d / 20.f, r, g, none);
     CHECK(none == 0); }
+  // babbling less: the notes that are only a vowel are as loud as the others in every dialect
+  for (int d = 0; d <= 20; d++) { start(2); float sum[2] = {0, 0}; int num[2] = {0, 0};
+    for (int k = 0; k < 400; k++) { float top = 0; for (int i = 0; i < 500; i++) { ms(d / 20.f, Babble::GATE, i == 0, i < 400); if (i < 200) top = fmaxf(top, b.sp.c.av); } sum[b.plain] += top; num[b.plain]++; }
+    CHECK(num[0] > 40 && num[1] > 40 && sum[1] / num[1] > .85f * sum[0] / num[0]); }
   // VOWEL moving all the time while she talks by herself: she still pauses
   for (int hz = 1; hz <= 20; hz++) {
     start(); int run = 0, longest = 0, quiet = 0;
