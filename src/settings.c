@@ -1,6 +1,7 @@
 // Yuna — settings that survive power-off: a log of 32-byte records (one flash word each) in the last 128 KB sector
 // of a flash bank. The last valid record wins; the sector is only erased when all 4,096 slots are used.
-// Records hold the screen mode and, the firmware-update state (yupd.h) in their spare words.
+// Records hold the screen mode and, the firmware-update state (yupd.h) in their spare words. The SHH menu's settings
+// are records of a second kind in the same log.
 //
 // where the log lives. Firmware is linked into sectors 0-6 of the bank mapped at 0x08000000 (896 KB max,
 // see stm32h743zi.ld); sector 7 of each bank is never part of an image. A firmware update writes the new image into
@@ -30,6 +31,11 @@ static const uint32_t kSetBank[2] = {FLASH_BANK_1, FLASH_BANK_2};
 static int s_where = 1;                // which of the two holds the live log
 static yt_setrec_t s_cur;              // the live values (a copy of the last record, or defaults)
 static int s_free = 0;
+#define SET_NPREFS 20                  // (as in app.h)
+#define PREF_MAGIC 0x3152504Au         // 'JPR1'
+typedef struct { uint32_t magic, seq; uint8_t v[SET_NPREFS]; uint32_t sum; } prefrec_t;   // summed like yt_setrec_t
+_Static_assert(sizeof(prefrec_t) == sizeof(yt_setrec_t), "one flash word a record");
+static prefrec_t s_pref;               // the menu's settings, live (all 0 = never saved)
 
 uint8_t settings_screen(void) { return s_cur.screen; }
 void settings_upd_get(yupd_state_t* u) { u->pending = s_cur.r[0]; u->tries = s_cur.r[1]; u->failed = s_cur.r[2]; u->attempts = s_cur.r[3]; }
@@ -47,7 +53,11 @@ void settings_load(void) {
   s_where = best_where; s_free = frees[best_where];
   memset(&s_cur, 0, sizeof s_cur);
   if (best >= 0) s_cur = ((const yt_setrec_t*)kSetAddr[best_where])[best];
-  if (s_cur.screen > 4) s_cur.screen = 0;
+  if (best < 0 || s_cur.screen > 5) s_cur.screen = 5;            // nothing chosen yet: String lights
+  memset(&s_pref, 0, sizeof s_pref);
+  const prefrec_t* p = (const prefrec_t*)kSetAddr[s_where];
+  for (int i = 0; i < s_free; i++)
+    if (p[i].magic == PREF_MAGIC && p[i].sum == yt_setrec_sum((const yt_setrec_t*)&p[i]) && p[i].seq >= s_pref.seq) s_pref = p[i];
 }
 
 static bool erase_sector(void) {
@@ -58,19 +68,48 @@ static bool erase_sector(void) {
   return HAL_FLASHEx_Erase(&e, &bad) == HAL_OK;
 }
 
-static bool save(const yt_setrec_t* v) {
-  static yt_setrec_t r __attribute__((aligned(32)));
-  r = *v;
-  r.magic = YT_SET_MAGIC; r.seq = s_cur.seq + 1;
-  r.sum = yt_setrec_sum(&r);
+// Programs one 32-byte record at the end of the log. A full log is erased and starts again with the live records.
+static bool program(const void* rec) {
+  static uint32_t r[8] __attribute__((aligned(32)));
+  memcpy(r, rec, sizeof r);
+  if (HAL_FLASH_Program(FLASH_TYPEPROGRAM_FLASHWORD, kSetAddr[s_where] + (uint32_t)s_free * 32u, (uint32_t)&r) != HAL_OK) return false;
+  s_free++;
+  return true;
+}
+static bool append(const void* rec, bool is_pref) {
   HAL_FLASH_Unlock();
   bool ok = true;
-  if (s_free >= (int)SET_NREC) { ok = erase_sector(); s_free = 0; }    // full: start the log again
-  if (ok) ok = HAL_FLASH_Program(FLASH_TYPEPROGRAM_FLASHWORD, kSetAddr[s_where] + (uint32_t)s_free * 32u, (uint32_t)&r) == HAL_OK;
+  if (s_free >= (int)SET_NREC) {                                 // full: start the log again, the other kind's live record first
+    ok = erase_sector(); s_free = 0;
+    if (ok && is_pref && s_cur.seq) ok = program(&s_cur);
+    if (ok && !is_pref && s_pref.seq) ok = program(&s_pref);
+  }
+  if (ok) ok = program(rec);
   HAL_FLASH_Lock();
   SCB_InvalidateDCache_by_Addr((uint32_t*)kSetAddr[s_where], SET_BYTES);
-  if (ok) { s_free++; s_cur = r; }
   return ok;
+}
+
+static bool save(const yt_setrec_t* v) {
+  yt_setrec_t r = *v;
+  r.magic = YT_SET_MAGIC; r.seq = s_cur.seq + 1;
+  r.sum = yt_setrec_sum(&r);
+  if (!append(&r, false)) return false;
+  s_cur = r;
+  return true;
+}
+
+// The SHH menu's settings: a record of its own in the same log. Firmware without a menu skips it (another magic) and
+// keeps every other setting; when the log starts again its live copy moves along.
+void settings_prefs(uint8_t v[SET_NPREFS]) { memcpy(v, s_pref.v, SET_NPREFS); }
+bool settings_save_prefs(const uint8_t v[SET_NPREFS]) {
+  if (!memcmp(v, s_pref.v, SET_NPREFS)) return true;
+  prefrec_t r = s_pref;
+  memcpy(r.v, v, SET_NPREFS);
+  r.magic = PREF_MAGIC; r.seq++; r.sum = yt_setrec_sum((const yt_setrec_t*)&r);
+  if (!append(&r, true)) return false;
+  s_pref = r;
+  return true;
 }
 
 // USB drive mode switched off with the serial 'u' key (bench work), kept across power cycles. r0 = 1: off.

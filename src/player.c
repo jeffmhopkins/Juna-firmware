@@ -16,6 +16,7 @@ bool    video_on = false;
 uint32_t v_catchup = 0;
 uint32_t v_read = 0, v_shown = 0, v_fps = 0, v_shown_last = 0, v_t_fps = 0, v_t0 = 0, v_drops = 0;
 static int16_t v_aud[FACE_AUDIO_SAMPLES];
+static uint32_t v_sent_t = 0;           // when the last frame went out
 static bool    ov_done[NVB];   // overlay already drawn on this buffer (never darken a frame twice)
 
 int      cur_clip = -1;
@@ -107,6 +108,18 @@ static float glitch_amount(void) {
   if (!glitch_on || !st.chatperf || shushed) a = 0.f;           // PERF singing only
   return a > 0.85f ? 0.85f : a;
 }
+// The menu is drawn onto the video's frames. When none come (a clip missing, the card not reading) it goes out on its own,
+// and leaves a black screen when it closes, until the next frame.
+static bool menu_alone = false;
+void video_menu(uint32_t now) {
+  if (!(menu.open || menu_alone) || lcd_dma_busy() || now - v_sent_t < 150) return;
+  int b = -1;
+  for (int i = 0; i < NVB; i++) if (b < 0 || vq[i] < 0 || (vq[b] >= 0 && vq[i] > vq[b])) b = i;   // a free one, or the last in line
+  if (menu.open) menu_show(vb[b]); else yt_fill(vb[b], YT_BLACK);
+  SCB_CleanDCache_by_Addr((uint32_t*)vb[b], 115200);
+  vq[b] = -1;
+  if (lcd_frame_dma(vb[b])) { v_dma = b; v_sent_t = now; menu_alone = menu.open; }
+}
 void video_step(void) {
   if (!video_on || !face.ok) return;
   director();
@@ -125,9 +138,10 @@ void video_step(void) {
         if (age >= ACCENT_MS || state != S_GROOVE) accent_live = false;
         else { face_accent(vb[best], 1.0f - (float)age / (float)ACCENT_MS); SCB_CleanDCache_by_Addr((uint32_t*)vb[best], 115200); }
       }
-      if ((scr_mode == SCR_SUBS || note_on || rack_power_missing()) && !ov_done[best] && overlay_draw(vb[best], HAL_GetTick())) SCB_CleanDCache_by_Addr((uint32_t*)vb[best], 115200);
+      if (menu.open) { menu_show(vb[best]); SCB_CleanDCache_by_Addr((uint32_t*)vb[best], 115200); }
+      else if ((scr_mode == SCR_SUBS || note_on || rack_power_missing()) && !ov_done[best] && overlay_draw(vb[best], HAL_GetTick())) SCB_CleanDCache_by_Addr((uint32_t*)vb[best], 115200);
       ov_done[best] = true;
-      if (lcd_frame_dma(vb[best])) { v_dma = best; vq[best] = -1; v_shown++; }
+      if (lcd_frame_dma(vb[best])) { v_dma = best; vq[best] = -1; v_shown++; v_sent_t = HAL_GetTick(); menu_alone = false; }
     }
   }
   read_one();

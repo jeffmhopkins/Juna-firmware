@@ -18,6 +18,9 @@ int settings_where(void);
 bool settings_drive_off(void);
 bool settings_save_drive_off(bool off);
 bool settings_fault_recover(void);
+#define NP 20
+void settings_prefs(uint8_t v[NP]);
+bool settings_save_prefs(const uint8_t v[NP]);
 
 FLASH_TypeDef g_flash_regs;
 static uint8_t* const F = (uint8_t*)0x08000000;
@@ -73,7 +76,9 @@ int main(void) {
   memset(phys[0], 0xA5, 7 * 0x20000);    // running firmware in sectors 0-6 of bank A
 
   // fresh board: defaults, log goes to logical bank 2 (0x081E0000)
-  reset(); CHECK(settings_screen() == 0 && settings_where() == 1);
+  reset(); CHECK(settings_screen() == 5 && settings_where() == 1);   // nothing chosen yet: String lights
+  CHECK(settings_save_screen(5)); reset(); CHECK(settings_screen() == 5);   // String lights, the last mode
+  CHECK(settings_save_screen(6)); reset(); CHECK(settings_screen() == 5);   // a mode this firmware does not have
   CHECK(settings_save_screen(2)); reset(); CHECK(settings_screen() == 2);
   CHECK(boot(900) == YBOOT_NORMAL);
 
@@ -134,6 +139,27 @@ int main(void) {
     memcpy(p, &r, 32); map_in();
     reset(); CHECK(settings_where() == w && settings_screen() == (before + 2) % 5);
   }
+
+  // 7b. the SHH menu's settings share the log: kept across resets, swaps and wraps, apart from the maker's record
+  { uint8_t v[NP], w[NP]; settings_prefs(v); for (int i = 0; i < NP; i++) CHECK(v[i] == 0);   // never saved
+    const uint8_t sc = settings_screen();
+    for (int i = 0; i < NP; i++) v[i] = (uint8_t)(i * 13 + 1);
+    CHECK(settings_save_prefs(v)); reset(); settings_prefs(w); CHECK(!memcmp(v, w, NP) && settings_screen() == sc);
+    do_swap(); settings_prefs(w); CHECK(!memcmp(v, w, NP) && settings_screen() == sc); do_swap();
+    { int fr; const yt_setrec_t* recs = (const yt_setrec_t*)(settings_where() ? 0x081E0000u : 0x080E0000u);   // the official scan
+      const int l = yt_settings_scan(recs, 4096, &fr); CHECK(l >= 0 && fr > l + 1 && recs[l].screen == sc); }
+    for (int i = 0; i < 9000; i++) {                       // twice round the log, both kinds taking turns at the wrap
+      if (i % 3) { v[i % NP]++; CHECK(settings_save_prefs(v)); } else CHECK(settings_save_screen((uint8_t)(i / 3 % 5)));
+      if (i % 61 == 0) { reset(); settings_prefs(w); CHECK(!memcmp(v, w, NP) && settings_screen() == (i - i % 3) / 3 % 5); }
+    }
+    { yupd_state_t u; settings_upd_get(&u); CHECK(u.failed == 930); }
+    for (int i = 0; i < 4200; i++) CHECK(settings_save_prefs((v[0] = (uint8_t)i, v)));      // a wrap by the menu alone
+    reset(); settings_prefs(w); CHECK(!memcmp(v, w, NP) && settings_screen() == 8997 / 3 % 5);
+    { yupd_state_t u; settings_upd_get(&u); CHECK(u.failed == 930); }
+    for (int i = 0; i < 4200; i++) CHECK(settings_save_screen((uint8_t)(i % 5)));           // ... and by the screen alone
+    reset(); settings_prefs(w); CHECK(!memcmp(v, w, NP));
+    v[3] ^= 1; cut_after = 0; CHECK(!settings_save_prefs(v)); cut_after = -1; v[3] ^= 1;     // a power cut: the old values stand
+    reset(); settings_prefs(w); CHECK(!memcmp(v, w, NP)); }
 
   // 8. ECC fault recovery only erases sector 7 (and only when the fault address is inside it)
   g_flash_regs.SR1 = FLASH_SR_DBECCERR; g_flash_regs.ECC_FA1 = 0x6FFF; CHECK(!settings_fault_recover());

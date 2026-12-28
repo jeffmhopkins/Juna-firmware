@@ -1,5 +1,20 @@
 # Yuna firmware changes
 
+## Juna (Dec 28 2026), an unofficial build on top of 1.0.0
+- New screen mode **String lights**: birds on five wires hung with bulbs on a snowy evening. VOWEL opens the beaks and
+  colours the bulbs, PITCH picks the wire (one per octave), CHORD brings up to three more birds, and the bulbs follow
+  her level. Like Display and Scope it only sings, no spoken lines. A module
+  with no saved settings starts in it; otherwise the saved mode is kept.
+- New **menu** on the SHH button: hold it 2 s. Tap for the next item, hold to pick; it closes on Exit, when
+  a screen is picked, or after 10 s untouched. A short tap outside the menu still mutes. It works on every screen (from Screen off it lights up) and with
+  PITCH CV patched, but not while a computer has her card. The power-on hold still steps the screen mode.
+  - Screen; Vibrato and Glide (tap through steps, or turn VOICE / PITCH as before); Vibrato speed; Glide style
+    (Connected, or Always: also after a gap in GATE); Note tail (the fall after a gate); Clocked chord (Arpeggio, or
+    Together); Power-on (Singing or Muted).
+  - The defaults are the 1.0.0 behaviour (vibrato 12 cents, glide 60 ms, the first choice of the others). Changes are kept across power-off, saved when the menu closes.
+- The face modes are called Juna on the screen. File names on the card, the band bus, USB and updates still say Yuna.
+- The version number stays 1.0.0, so an official YUNA.UPD with a higher version still installs over it.
+
 ## 1.0.0 (Dec 19 2026), first shipping release
 - Same code as 0.9.6, released after the 1.0 tests passed on two units: card updates (install, already current,
   crash rollback, USB-C install from either bank, power cut during an update), the two-module band bus, V/OCT

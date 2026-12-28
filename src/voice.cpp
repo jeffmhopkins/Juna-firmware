@@ -255,6 +255,11 @@ static const float kSnapS        = 0.015f;   // snap window after such a gate, c
 static volatile float vibCentsSet = 12.0f;   // written by voice_set_vibrato()
 static volatile float glideMsSet = 60.0f;   // written by voice_set_glide(), read per block
 static float    glideMsCur  = -1.0f;
+// from the SHH menu (options.c), each written by its voice_set_ function; these start values are the original behaviour
+static volatile float vibRateSet = 0.0f;     // vibrato speed, Hz; 0 = each voice's own
+static volatile bool  glideAlways = false;   // slide into every note, also after a gap in GATE
+static volatile float tailMul = 1.0f;        // stretches the fall after a gate
+static volatile bool  clkChord = false;      // CLOCK leaves the chord whole instead of playing it one note a pulse
 static uint32_t gLowN = 0, snapN = 0;
 static bool     gPrevPin = false;
 static const float kVibratoOnsetS  = 0.40f;
@@ -506,7 +511,8 @@ extern "C" void voice_process(int32_t* out, int frames)
         throatRes.Set(thF, 40.0f); }
     { const int vv = selVoice < 16 ? selVoice : 15;   // LPG character of this voice
       lpgHoldCoef = 1.0f - expf(-1.0f / (kLpgHoldS[vv] * 0.06f * sr));   // pluck: 3.0 -> 180 ms fall to sustain
-      lpgRelCoef  = 1.0f - expf(-1.0f / (kLpgRelMs[vv] * 0.0005f * sr)); }
+      float relMs = kLpgRelMs[vv]; const float tm = tailMul; if(tm != 1.0f) relMs *= tm;
+      lpgRelCoef  = 1.0f - expf(-1.0f / (relMs * 0.0005f * sr)); }
     { const bool gt = (jackMask & kJackGate) != 0; const float onsetS = 0.045f;   // chop: formants swoop up ("la/ya") after each gate
       chopOnset = (cur.chop > 0.001f && gt && sinceEdge < (uint32_t)(onsetS * sr)) ? 1.0f - cur.chop * 0.45f * (1.0f - sinceEdge / (onsetS * sr)) : 1.0f; }
     for(size_t i=0;i<size;i+=2)
@@ -578,7 +584,7 @@ extern "C" void voice_process(int32_t* out, int frames)
           const bool gpin = (GATE_PORT->IDR & GATE_PIN) != 0;
           if(jackMask & kJackGate){
               if(!gpin){ if(gLowN < 0xFFFFFFF0u) gLowN++; }
-              else { if(!gPrevPin && gLowN > (uint32_t)(kLegatoGapS * sr)) snapN = (uint32_t)(kSnapS * sr); gLowN = 0; }
+              else { if(!gPrevPin && !glideAlways && gLowN > (uint32_t)(kLegatoGapS * sr)) snapN = (uint32_t)(kSnapS * sr); gLowN = 0; }
           } else gLowN = 0;
           gPrevPin = gpin; }
         if(snapN){ snapN--; curPitch = pitchTarget; }
@@ -590,7 +596,8 @@ extern "C" void voice_process(int32_t* out, int frames)
             float swell=0.f;
             if(vibOnsetTimer>kVibratoOnsetS){ swell=(vibOnsetTimer-kVibratoOnsetS)/kVibratoSwellS; if(swell>1.f)swell=1.f; }
             float w=vibWander.Process();
-            vibLfo.SetFreq(cur.vibHz + w*kVibRateWander);
+            const float vr = vibRateSet;
+            vibLfo.SetFreq((vr > 0.f ? vr : cur.vibHz) + w*kVibRateWander);
             float depth=knobVibCents*(1.0f+w*kVibDepthWander);
             vibRatio=SmallCentsRatio(vibLfo.Process()*depth*swell);   // no powf per sample
         }
@@ -615,7 +622,7 @@ extern "C" void voice_process(int32_t* out, int frames)
 
         // ---- HARMONIZER: extra glottal voices at chord intervals, shared tract ----
         int arpVoice = -1;
-        if(kClkArp && clkPresent && nHarm > 0){ int k = arpStep % nHarm, seen = 0;
+        if(kClkArp && clkPresent && !clkChord && nHarm > 0){ int k = arpStep % nHarm, seen = 0;
             for(int hv=0; hv<3; hv++) if(kChord[hmode][hv] < 90.f){ if(seen == k){ arpVoice = hv; break; } seen++; } }
         for(int hv=0; hv<3; hv++){
             float st = kChord[hmode][hv];
@@ -884,6 +891,10 @@ extern "C" void voice_set_glide(float ms) { glideMsSet = ms < kGlideMinMs ? kGli
 extern "C" float voice_get_glide(void) { return glideMsSet; }
 extern "C" void voice_set_vibrato(float cents) { vibCentsSet = cents < 0.f ? 0.f : (cents > 60.f ? 60.f : cents); }
 extern "C" float voice_get_vibrato(void) { return vibCentsSet; }
+extern "C" void voice_set_vibrato_rate(float hz) { vibRateSet = hz; }
+extern "C" void voice_set_glide_always(bool on) { glideAlways = on; }
+extern "C" void voice_set_tail(float mul) { tailMul = mul; }
+extern "C" void voice_set_clock_chord(bool whole) { clkChord = whole; }
 
 extern "C" void voice_set_mode(bool sing) { muteTarget = sing ? 1.0f : 0.0f; }
 extern "C" void voice_glitch_metric(float* fast, float* slow, uint32_t* onsets) { *fast = glFast; *slow = glSlow; *onsets = glOnsets; }

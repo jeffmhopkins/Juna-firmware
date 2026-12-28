@@ -4,7 +4,7 @@
 //   - sings on OUT: CHORD / PITCH / VOICE / VOWEL (+ their CV jacks through the attenuverters), V/OCT, GATE, CLOCK
 //   - shows her face from clips on the microSD card: CHAT (idle, spoken lines with subtitles, glances, startles, a sleep
 //     ladder), PERF (she sings and dances, in time with CLOCK), SHH (quiet)
-//   - other screen modes: settings display, scope, off (hold SHH at power-on to choose)
+//   - other screen modes: settings display, scope, off, string lights (hold SHH at power-on, or while she runs, to choose)
 //   - signed firmware updates from the card with automatic rollback; USB drive mode; the band bus (other modules)
 // app.h lists which file does what.
 //
@@ -88,6 +88,7 @@ int main(void) {
   bus_init(YUNA_FW_VERSION);   // band bus (FDCAN2); fine with nothing connected
   controls_poll();                                // real knob values before the first audio block
   voice_init(48000.0f);
+  options_load();                                 // the menu's saved settings
   inputs_poll();
   boot_hold = st.shh;   // SHH held at power-on = step the screen mode
   panel_logic();
@@ -115,7 +116,7 @@ int main(void) {
     settings_save_screen(m);
     splash_show(m, false);
     splash_until = HAL_GetTick() + 2000;
-    shh_last = false; boot_hold = false;                       // the release is swallowed: no mute, no glide
+    boot_hold = false;                                         // the release is swallowed: no mute, no glide
   }
   while (lcd_dma_busy()) {}                       // the splash is still going out of vb[0], which load_lines reuses
   card_mount();                                   // face clips, spoken lines, subtitles
@@ -137,13 +138,16 @@ int main(void) {
     bus_status(now);
     update_trial_tick(now);
     values_update(now);
+    menu_step();                                  // SHH menu: before the USB screen, which closes it
     if (usb_step(now)) continue;                  // a computer has the card: USB screen only, she still sings
     card_step(now);
     if (scr_mode == SCR_SUBS) label_track(now);
-    if (video_on) video_step();
+    if (video_on) { video_step(); video_menu(now); }   // (the open menu is drawn over the face)
+    else if (menu.open) menu_frame(now);
     else if (scr_mode == SCR_OFF) {}
     else if (dbg_page) { if (now - t_draw >= 250 || lcd_dirty_mode) { while (lcd_dma_busy()) {} t_draw = now; lcd_dirty_mode = false; draw(); } }
     else if (scr_mode == SCR_SCOPE) scope_step(now);
+    else if (scr_mode == SCR_LIGHTS) lights_step(now);
     else display_step(now);
   }
 }

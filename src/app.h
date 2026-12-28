@@ -6,7 +6,10 @@
 //   player.c    plays face clips from the card onto the screen, with their sound, at a controllable speed
 //   director.c  decides what her face does: idle, spoken lines, glances, startles, the sleep ladder, the PERF dance
 //   lines.c     the 500 spoken lines (LINE1-3.BIN) and extra line packs (*.YPK)
+//   menu.c      the SHH button's taps and holds, and the menu's pages (no HAL)
+//   options.c   what the menu offers: its settings, their steps and how they are saved
 //   screen.c    screen modes: subtitles, knob labels, the settings display, the scope, notices, the power-on menu
+//   lights.c    the String lights picture (no HAL; screen.c feeds it and sends it to the screen)
 //   card.c      the microSD card: mounting, hot-plug, firmware updates from the card, USB drive mode
 //   console.c   the USB serial console: status lines, the start-up report, developer keys
 // Everything else (voice.cpp, face.c, periph.c, lcd.c, update.c, bus.c, ...) has its own header.
@@ -25,6 +28,7 @@
 #include "ykey.h"
 #include "psync.h"
 #include "lines.h"
+#include "menu.h"
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
@@ -36,6 +40,9 @@ void clock_init(void);
 void settings_load(void);
 uint8_t settings_screen(void);                // saved screen mode
 bool settings_save_screen(uint8_t m);
+#define SET_NPREFS 20
+void settings_prefs(uint8_t v[SET_NPREFS]);   // the menu's settings (options.c), 0 = never saved
+bool settings_save_prefs(const uint8_t v[SET_NPREFS]);
 bool settings_fault_recover(void);
 bool settings_drive_off(void);                // USB drive mode switched off (serial 'u')
 bool settings_save_drive_off(bool off);
@@ -45,6 +52,7 @@ bool settings_save_drive_off(bool off);
 #define JACK_PITCH_CV    (1u << 1)   // knob and CV are summed in hardware, so no glide edit while patched
 #define JACK_VOICE_CV    (1u << 2)   // ... and no vibrato edit
 #define JACK_VOWEL_CV    (1u << 3)
+#define JACK_CLOCK       (1u << 4)
 #define JACK_GATE        (1u << 5)
 #define JACK_VOCT        (1u << 6)
 #define JACK_OUT         (1u << 7)
@@ -55,20 +63,34 @@ extern char g_ver[16];                        // "1.0.0"
 
 // ── controls.c ──
 extern bool shushed;                          // SHH latch (comes up off)
-extern bool shh_last;
 extern bool boot_hold;                        // SHH was held at power-on: the button is ignored until it is released
-extern bool glide_mode;                       // SHH held 2 s: PITCH sets glide, VOICE sets vibrato
+extern menu_t menu;                           // SHH held 2 s opens it
+extern int menu_screen;                       // a screen mode chosen in it, -1 = none
+extern bool glide_mode;                       // the menu is open: PITCH sets glide, VOICE sets vibrato
 extern float glide_x, vib_x;                  // their settings, 0..1 on the knob scale
 extern int edit_last;                         // 0 = glide, 1 = vibrato: what the light and the screen show
 extern bool pitch_hold;
 extern float g_knob[5];                       // knob + CV readings 0..1 (CHORD, PITCH, VOICE, VOWEL, V/OCT)
 extern bool lcd_dirty_mode;
+void glide_set(float x);
+void vibrato_set(float x);
+void glide_step(void);                        // the menu: one step on
+void vib_step(void);
 float glide_ms_from_x(float x);
 float vib_cents_from_x(float x);
 void controls_poll(void);
 void usb_poll(void);                          // USB + knobs; also called from inside long screen transfers
 void panel_logic(void);
 bool rack_power_missing(void);                // USB power only: the analog section is off
+
+// ── options.c: what the SHH menu offers ──
+enum { OPT_NONE = 0, OPT_VIB, OPT_GLIDE, OPT_VIB_RATE, OPT_GLIDE_STYLE, OPT_TAIL, OPT_CLK_CHORD, OPT_POWER_ON, OPT_N };   // places in the settings log: add at the end, never reuse one
+extern const menu_def_t menu_def;
+int option_row(int slot);                     // where an option is in the list
+void option_step(int row);
+void options_load(void);                      // saved settings -> the voice; may start her muted
+void options_save(void);                      // the menu has closed: keep what changed
+void menu_show(uint8_t* fb);                  // the menu's picture, onto a frame
 
 // ── player.c ──
 #define NVB 4                                 // frame buffers
@@ -91,6 +113,7 @@ bool play(int clip, uint32_t lo, uint32_t len, int32_t loop);
 bool play_clip(int clip, int32_t loop);
 bool p_done(void);
 void video_step(void);
+void video_menu(uint32_t now);                // the menu, when the video has no frames to draw it on
 void video_start(void);
 void video_stop(void);
 
@@ -122,7 +145,7 @@ void director(void);
 // ── lines.c: lines.h ──
 
 // ── screen.c ──
-enum { SCR_YUNA = 0, SCR_SUBS, SCR_DISPLAY, SCR_SCOPE, SCR_OFF, SCR_N };
+enum { SCR_YUNA = 0, SCR_SUBS, SCR_DISPLAY, SCR_SCOPE, SCR_OFF, SCR_LIGHTS, SCR_N };   // saved in flash by number: add at the end
 extern const char* const kScrName[SCR_N];
 extern const char* const kScrKey[SCR_N];
 extern uint8_t scr_mode;
@@ -133,13 +156,18 @@ extern char card_note[40];
 extern uint32_t note_t0;
 extern bool note_on;
 #define NOTE_MS 15000u
+void glide_text(char* b);
+void vib_text(char* b);
 void values_update(uint32_t now);
 void display_step(uint32_t now);
 void scope_step(uint32_t now);
+void lights_step(uint32_t now);
 void label_track(uint32_t now);
 void load_subs(void);
 void sub_start(int line);
 bool overlay_draw(uint8_t* fb, uint32_t now);
+void menu_step(void);                         // the menu's side of the main loop: screen changes, opening, closing
+void menu_frame(uint32_t now);                // ... and out to the screen, when no face video is running
 void splash_show(uint8_t mode, bool holding);
 void screen_apply(void);
 void draw(void);                              // the status page (no card, or the face switched off)

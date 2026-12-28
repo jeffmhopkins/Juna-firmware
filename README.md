@@ -29,7 +29,8 @@ so nothing stops you running your own firmware, and you can always go back to an
 - `src/app.h` lists the application files and what they share:
   `main.c` (power-on and main loop), `controls.c` (knobs, CV, SHH, glide and vibrato editing), `player.c` (face clips
   on the screen), `director.c` (what her face does in CHAT, SHH and PERF), `lines.c` (the spoken lines and line packs),
-  `screen.c` (screen modes, subtitles, labels, the scope), `card.c` (the microSD card, updates, USB drive mode) and
+  `screen.c` (screen modes, subtitles, labels, the scope), `lights.c` (the String lights picture),
+  `menu.c` (the SHH button and its menu), `options.c` (what the menu offers and how it is saved), `card.c` (the microSD card, updates, USB drive mode) and
   `console.c` (the USB serial console).
 - The rest of `src/` are self-contained parts with their own headers: `voice.cpp` the sung voice, `face.c` clips on the
   card, `psync.c` PERF clock sync, `yupd.c`/`update.c` signed updates with rollback, `msc.c` USB drive mode,
