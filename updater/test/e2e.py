@@ -105,16 +105,26 @@ subprocess.run(['runas', '/trustlevel:0x20000', os.path.join(here, 'JunaUpdater.
 app = Application(backend='uia').connect(title='Juna Updater', timeout=30); w = app.window(title='Juna Updater', control_type='Window')
 pick(0); c('update').click(); finish('ordinary user'); check('is installed and checked' in text('step') and 'reports the right version' in text('step'), 'ordinary user: ' + text('step')); print(details())
 check(b'YUNA-UPDOFF' in y.disk, 'card reachable for an ordinary user')
-# 9. display scaling of 150 %: everything has to be as it is at 100 %, only larger
+# 9. display scaling: everything has to be as it is at 100 %, only larger, and fit the screen
 app.kill(); y.unplug(); time.sleep(1)
 def scaling(steps):
-    """Moves the display's scaling as the Settings app does (DisplayConfigSetDeviceInfo, -4)."""
+    """Moves the display's scaling as the Settings app does (DisplayConfigSetDeviceInfo, -4): steps from the recommended one."""
     import ctypes, struct; u = ctypes.windll.user32; n, m = ctypes.c_uint(), ctypes.c_uint(); u.GetDisplayConfigBufferSizes(2, ctypes.byref(n), ctypes.byref(m))
     ps, ms = ctypes.create_string_buffer(72 * n.value), ctypes.create_string_buffer(64 * m.value); u.QueryDisplayConfig(2, ctypes.byref(n), ps, ctypes.byref(m), ms, None)
     return u.DisplayConfigSetDeviceInfo(struct.pack('<iI12si', -4, 24, ps.raw[:12], steps))
-subprocess.run(['powershell', '-c', 'Set-DisplayResolution -Width 1920 -Height 1080 -Force']); print('scaling:', scaling(2)); time.sleep(3)
-app = Application(backend='uia').start(os.path.join(here, 'JunaUpdater.exe')); w = app.window(title='Juna Updater', control_type='Window'); w.wait('visible', 30); time.sleep(2)
-b = w.rectangle(); print('window:', b, 'screen:', ImageGrab.grab().size); shot('9-scaled'); grown = b.width() > 1200
-print('at 150 %:', grown); c('restore').click_input(); d = w.child_window(title='Restore', control_type='Window')
-if wait(lambda: d.exists(), 20, 'restore window, scaled'): grab(d, '9-scaled-restore'); d.child_window(auto_id='no').click()
+subprocess.run(['powershell', '-c', 'Set-DisplayResolution -Width 1920 -Height 1080 -Force'])
+def inside(o, what):
+    """Every control lies inside its window, and the window on the screen."""
+    r, s = o.rectangle(), ImageGrab.grab().size; out = [(k.element_info.automation_id, str(k.rectangle())) for k in o.descendants() if k.element_info.automation_id and k.is_visible() and (lambda q: q.left < r.left or q.top < r.top or q.right > r.right or q.bottom > r.bottom)(k.rectangle())]
+    check(not out and r.left >= 0 and r.top >= 0 and r.bottom <= s[1] and r.right <= s[0], f'{what} fits: {r} of {s} {out}')
+for steps, percent in (0, 100), (2, 150), (4, 200):
+    print('scaling:', scaling(steps)); time.sleep(3); y.plug(); time.sleep(4)
+    app = Application(backend='uia').start(os.path.join(here, 'JunaUpdater.exe')); w = app.window(title='Juna Updater', control_type='Window'); w.wait('visible', 30); time.sleep(3)
+    shot(f'9-at-{percent}'); inside(w, f'window at {percent} %')
+    if percent == 150: check(w.rectangle().width() > 1300, 'scaling works')
+    c('restore').click_input(); d = w.child_window(title='Restore', control_type='Window')
+    if wait(lambda: d.exists(), 20, 'restore window'): grab(d, f'9-at-{percent}-restore'); inside(d, f'restore at {percent} %'); d.child_window(auto_id='no').click()
+    c('settings').click(); d = w.child_window(title='Start-up settings', control_type='Window')
+    if wait(lambda: d.exists(), 120, 'settings window'): grab(d, f'9-at-{percent}-settings'); inside(d, f'settings at {percent} %'); d.child_window(auto_id='no').click()
+    finish('settings closed'); check('not changed' in text('step'), 'settings closed without saving: ' + text('step')); app.kill(); y.unplug(); time.sleep(2)
 print('e2e:', 'FAILED ' + str(bad) if bad else 'all passed'); app.kill(); y.unplug(); os._exit(1 if bad else 0)

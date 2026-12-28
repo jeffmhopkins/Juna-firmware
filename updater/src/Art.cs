@@ -35,6 +35,27 @@ namespace JunaUpdater
             f.StartPosition = FormStartPosition.CenterScreen;
             try { f.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (ArgumentException) { }     // (started from a network path)
         }
+        // A window that is taller or wider than the screen (a small one, or one with large scaling) is made smaller, with everything in it.
+        public static float Fit(Form f)
+        {
+            Rectangle room = System.Windows.Forms.Screen.FromControl(f.Owner ?? f).WorkingArea;
+            float k = Math.Min(room.Height / (float)f.Height, room.Width / (float)f.Width);
+            if (k >= 1) return 1;
+            k = Math.Max(k * .98f, .5f);                    // (the title bar does not get smaller)
+            var fonts = new List<KeyValuePair<Control, Font>>(); Fonts(f, k, fonts);
+            f.SuspendLayout();
+            foreach (var p in fonts) p.Key.Font = p.Value;
+            foreach (Control c in f.Controls) c.Scale(new SizeF(k, k));
+            if (!f.AutoSize) f.ClientSize = new Size((int)(f.ClientSize.Width * k), (int)(f.ClientSize.Height * k));
+            f.ResumeLayout(true);
+            f.Location = new Point(room.X + (room.Width - f.Width) / 2, room.Y + (room.Height - f.Height) / 2);
+            return k;
+        }
+        static void Fonts(Control c, float k, List<KeyValuePair<Control, Font>> list)
+        {
+            list.Add(new KeyValuePair<Control, Font>(c, F(c.Font.SizeInPoints * k, c.Font.Style)));
+            foreach (Control one in c.Controls) Fonts(one, k, list);
+        }
         public static void Dialog(Form f, string title)
         {
             Window(f, title); f.MinimizeBox = false; f.ShowInTaskbar = false; f.StartPosition = FormStartPosition.CenterParent;
@@ -251,7 +272,7 @@ namespace JunaUpdater
         }
         public int Value { get { return value; } set { this.value = Math.Min(value, 100); timer.Enabled = value < 0; AccessibleDescription = value < 0 ? "Working" : this.value + " percent"; Invalidate(); } }
         protected override void Dispose(bool all) { if (all) timer.Dispose(); base.Dispose(all); }
-        protected override void OnPaint(PaintEventArgs e) { Pic.Paint(e.Graphics, Parent.BackColor, 1, Draw); }
+        protected override void OnPaint(PaintEventArgs e) { Pic.Paint(e.Graphics, BackColor, 1, Draw); }
         void Draw(Graphics g)
         {
             float w = Width - 1, h = Height - 1, r = h / 2 - .1f;

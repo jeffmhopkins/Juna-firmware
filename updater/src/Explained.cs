@@ -1,5 +1,6 @@
 // What each start-up setting does, in words and as a picture. The words follow the firmware (src/options.c, src/voice.cpp).
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
@@ -10,8 +11,8 @@ namespace JunaUpdater
     {
         static readonly string[] Screens =
         {
-            "Her animated face, from her card, as the maker intended. She also speaks her lines.",
-            "Her face, with the words she speaks written across the bottom.",
+            "Her animated face. With the lever at the speech bubble she speaks her lines, and at the microphone she sings.",
+            "Her face, with her lines written across the bottom as she speaks them. The lever works as with Juna.",
             "Voice, chord, vowel and pitch as large text. Handy for tuning.",
             "A live picture of her sound wave, with the note at the top.",
             "A dark screen. She sings as usual.",
@@ -25,15 +26,15 @@ namespace JunaUpdater
             switch (what)
             {
                 case "Screen": return new[] { "What her screen shows when she is switched on.", Screens[at] };
-                case "Babble": return new[] { "She sings and speaks a made-up language. The VOWEL knob picks the dialect. With no GATE or CLOCK cable she talks by herself.",
+                case "Babble": return new[] { "She sings and speaks a made-up language. The VOWEL knob picks the dialect. With no GATE or CLOCK cable she talks by herself. On a face screen, set the lever to the microphone.",
                     new[] { "She sings as the maker made her.", "Every note gets a syllable.", "About half of the words. Plain vowels between them.", "About a fifth of the words, with long rests when she talks by herself." }[at] };
                 case "Vibrato": return new[] { "How far her pitch wavers on a held note. 100 cents is one semitone.", off ? "A steady pitch." : value.StartsWith("12 ") ? "The maker's setting." : "Up and down by about " + value.Replace(" (set with the knob)", "") + (value.StartsWith("3 ") ? ", hardly noticeable." : value.StartsWith("48 ") ? ", about half a semitone." : ".") };
                 case "Vibrato speed": return new[] { "How fast her pitch wavers. It does nothing when Vibrato is off.", at == 0 ? "Each of her voices keeps its own speed." : at + 2 + " waves a second, for every voice." };
-                case "Glide": return new[] { "How long she takes to slide from one note to the next.", off ? "She jumps straight to the next note." : value.StartsWith("60 ") ? "The maker's setting." : value.Replace(" (set with the knob)", "") + " for each slide." };
+                case "Glide": return new[] { "How slowly she slides from one note to the next. The number is roughly how long most of the slide takes.", off ? "She jumps straight to the next note." : value.StartsWith("60 ") ? "The maker's setting." : "About " + value.Replace(" (set with the knob)", "") + (value.StartsWith("15 ") ? ", a quick slide." : value.StartsWith("240 ") ? ", a slow slide." : ".") };
                 case "Glide style": return new[] { "Which notes she slides into. It needs a cable in GATE.", at == 0 ? "Only notes that follow on without a gap. After a gap she starts right on the note." : "Every note, also after a gap." };
                 case "Note tail": return new[] { "How long a note rings on after its gate ends. It needs a cable in GATE, and does nothing while Babble is on.", new[] { "Each voice fades in its own time.", "Fades twice as slowly.", "Fades four times as slowly.", "Fades twice as fast, for short notes." }[at] };
                 case "Clocked chord": return new[] { "What a clock does to a chord. It needs a cable in CLOCK, and CHORD turned up.", at == 0 ? "The chord's extra notes take turns, one for each clock pulse." : "The whole chord sounds together, all the time." };
-                default: return new[] { "Whether she makes sound as soon as she is switched on.", at == 0 ? "She sings right away." : "She starts silent. Tap SHH to let her sing." };
+                default: return new[] { "Whether she makes sound as soon as she is switched on.", at == 0 ? "She sings right away. On a face screen, only with the lever at the microphone." : "She starts silent. Tap SHH to let her sing." };
             }
         }
 
@@ -69,8 +70,8 @@ namespace JunaUpdater
                     using (var p = new Pen(gold, 4) { LineJoin = LineJoin.Round }) g.DrawLines(p, w);
                     Pic.Text(g, "pitch", 12, FontStyle.Regular, pale, 14, 8, 100, 18); Pic.Text(g, "1 second", 12, FontStyle.Regular, pale, 178, 158, 100, 18, StringAlignment.Far);
                     break;
-                case "Glide": Notes(g, false, true, Number(value) * .27f, gold, dim, pale); break;
-                case "Glide style": Notes(g, true, at == 1, 24, gold, dim, pale); break;
+                case "Glide": Notes(g, false, true, Number(value) * .15f, gold, dim, pale); break;
+                case "Glide style": Notes(g, true, at == 1, 9, gold, dim, pale); break;
                 case "Note tail":
                     float[] k = { 1, 2, 4, .5f };
                     Pic.Box(g, 20, 138, 90, 14, 3, dim); Pic.Text(g, "gate", 12, FontStyle.Regular, pale, 18, 155, 90, 18);
@@ -100,13 +101,14 @@ namespace JunaUpdater
         static void Notes(Graphics g, bool gap, bool slide, float time, Color gold, Color dim, Color pale)
         {
             float[] from = { 18, 102, gap ? 204 : 186 }, to = { 102, gap ? 180 : 186, 274 }; float[] y = { 126, 84, 42 };
+            float at = y[0];
+            for (int i = 0; i < 3; i++) Pic.Lines(g, dim, 1.5f, 18, y[i], 274, y[i]);
             for (int i = 0; i < 3; i++)
             {
-                Pic.Lines(g, dim, 1.5f, 18, y[i], 274, y[i]);
-                float t = i == 0 || (i == 2 && !slide) ? 0 : time;
-                if (i > 0 && !(gap && i == 2)) Pic.Lines(g, gold, 5, from[i], y[i - 1], from[i] + t, y[i], to[i], y[i]);
-                else if (i > 0 && t > 0) Pic.Lines(g, gold, 5, from[i], y[i - 1], from[i] + t, y[i], to[i], y[i]);
-                else Pic.Lines(g, gold, 5, from[i], y[i], to[i], y[i]);
+                if (time < 1 || (i == 2 && !slide)) at = y[i];
+                var p = new List<float>(); if (i > 0 && !(gap && i == 2)) { p.Add(from[i]); p.Add(y[i - 1]); }
+                for (float x = from[i]; x <= to[i]; x += 1.5f) { p.Add(x); p.Add(at); if (time >= 1) at += (y[i] - at) * (1 - (float)Math.Exp(-1.5 / time)); }
+                Pic.Lines(g, gold, 5, p.ToArray());
                 if (gap) Pic.Box(g, from[i], 148, to[i] - from[i] - 5, 8, 2, dim);
             }
             Pic.Text(g, "pitch", 12, FontStyle.Regular, pale, 14, 8, 100, 18); if (gap) Pic.Text(g, "gate", 12, FontStyle.Regular, pale, 14, 160, 100, 18);

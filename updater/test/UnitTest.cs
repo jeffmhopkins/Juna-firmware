@@ -93,6 +93,7 @@ sealed class TestUi : IUi
     public bool Cancel, Answer = true, Can = true; public int CancelAt = -1; public string LastStep = ""; public int Asked;
     public Func<SettingsLog, bool, bool> Edit;
     public readonly List<Stage> Stages = new List<Stage>(); public void Step(Stage s, string t) { LastStep = t; if (Stages.Count == 0 || Stages[Stages.Count - 1] != s) Stages.Add(s); }
+    public void NotDone(Stage s) { Stages.Remove(s); }
     public void Progress(int p) { if (CancelAt >= 0 && p >= CancelAt && Can) Cancel = true; }
     public void Log(string t) { }
     public void Front() { }
@@ -139,7 +140,7 @@ static class UnitTest
         var before = (byte[])c.Flash.Clone(); var u = new TestUi();
         string r = Make(c, u).Update(juna, "Juna");
         Is(r.StartsWith("Juna is installed and checked"), r); Is(Image.StartsWith(c.Flash, juna) && c.Started, "installed");
-        Is(string.Join(" ", u.Stages) == "Connect BackUp Install Check Restart", "the steps shown: " + string.Join(" ", u.Stages));
+        Is(string.Join(" ", u.Stages) == "Loader BackUp Install Check Restart", "the steps shown: " + string.Join(" ", u.Stages));
         Is(c.Order[c.Order.Count - 1] == 0x08000000, "first block written last");
         bool same = true; for (int k = 0xE0000; k < 0x200000; k++) same &= c.Flash[k] == before[k]; Is(same, "settings untouched");
         Is(Files() == 1 && Backups.All()[0].Info.Kind == ImageKind.Maker, "one backup");
@@ -270,7 +271,7 @@ static class UnitTest
                 for (int i = 0; i < row.Value.Length; i++)
                 {
                     string[] t = Explained.Text(row.Key, i, row.Value[i]);
-                    Is(t.Length == 2 && t[0].Length > 20 && t[0].Length < 170 && t[1].Length > 10 && t[1].Length < 120 && seen.Add(t[1]), "words for " + row.Key + " " + row.Value[i]);
+                    Is(t.Length == 2 && t[0].Length > 20 && t[0].Length < 200 && t[1].Length > 10 && t[1].Length < 120 && seen.Add(t[1]), "words for " + row.Key + " " + row.Value[i]);
                     try { Explained.Draw(g, row.Key, i, row.Value[i], "12 cents", "By voice"); Is(true, ""); } catch (Exception e) { Is(false, "picture of " + row.Key + " " + row.Value[i] + ": " + e.Message); }
                 }
             }

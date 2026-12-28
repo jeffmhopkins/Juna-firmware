@@ -10,10 +10,11 @@ using System.Threading;
 
 namespace JunaUpdater
 {
-    public enum Stage { Connect, Boot, BackUp, Read, Install, Check, Save, Restart }      // (in the order they happen)
+    public enum Stage { Wait, Boot, Connect, Loader, BackUp, Read, Install, Check, Save, Restart }     // what is happening, in this order; Loader: she is in update mode, from here to the restart
     public interface IUi
     {
         void Step(Stage at, string text);                   // what is happening now
+        void NotDone(Stage s);                              // a step that began turned out not to be possible, or needed
         void Progress(int percent);                         // -1: unknown
         void Log(string text);
         void Cancellable(bool yes);                         // whether the Cancel button (and closing) is allowed right now
@@ -167,6 +168,7 @@ namespace JunaUpdater
             return With(true, delegate(Dfu d)
             {
                 byte[] now = Backup(d, true);
+                if (now == null) ui.NotDone(Stage.BackUp);
                 if (now != null && Image.StartsWith(now, image) && Image.AllFF(now, image.Length, RoundUp(image.Length, Flash.Sector) - image.Length))
                 {
                     Marker.Clear(serial);
@@ -183,6 +185,7 @@ namespace JunaUpdater
             return With(true, delegate(Dfu d)
             {
                 byte[] now = Backup(d, true);
+                if (now == null) ui.NotDone(Stage.BackUp);
                 if (now != null && Image.Same(now, Image.PadTo(image, Flash.AppSize))) { Marker.Clear(serial); return name + " is already on Yuna. Nothing was changed." + Restart(d, null); }
                 Install(d, image, Flash.AppSectors);
                 return name + " is back on Yuna, and checked." + Restart(d, image);
@@ -257,7 +260,7 @@ namespace JunaUpdater
                     if (why != null) ui.Step(Stage.Boot, why + " " + BootHelp);
                     continue;
                 }
-                if (!asked && missing == 0) ui.Step(Stage.Connect, "Waiting for Yuna. Connect her to this computer with a USB-C data cable.");
+                if (!asked && missing == 0) ui.Step(Stage.Wait, "Waiting for Yuna. Connect her to this computer with a USB-C data cable.");
                 if (!asked && missing == 20) ui.Step(Stage.Boot, "Still waiting for Yuna. Try another cable or USB port, because some cables only charge. If that does not help: " + BootHelp);
                 missing++;
                 Pause(500);
@@ -358,7 +361,7 @@ namespace JunaUpdater
 
         Dfu Loader(string id)
         {
-            ui.Step(Stage.Connect, "Yuna is in update mode.");
+            ui.Step(Stage.Loader, "Yuna is in update mode.");
             Found f = null;
             for (int i = 0; i < 12; i++)                    // Windows may still be setting it up
             {
@@ -370,7 +373,7 @@ namespace JunaUpdater
             for (int tries = 0; f.Path == null; tries++)
             {
                 if (tries == 2) throw new UpdaterException("Windows could not set up its driver for Yuna's update mode. Unplug her, restart the computer and try again. Nothing was changed.");
-                ui.Step(Stage.Connect, "Windows needs to set up its built-in USB driver, once. Choose Yes when it asks for permission. If you see no question, click the flashing shield in the taskbar.");
+                ui.Step(Stage.Loader, "Windows needs to set up its built-in USB driver, once. Choose Yes when it asks for permission. If you see no question, click the flashing shield in the taskbar.");
                 ui.Front();
                 try
                 {
@@ -530,7 +533,7 @@ namespace JunaUpdater
                 ui.Log(wrong + " Trying again.");
             }
         }
-        const string Interrupted = "The install did not finish, so Yuna will not start yet. This can be fixed, because her update mode cannot be overwritten. " + BootHelp + " Then click the same button again.";
+        public const string Interrupted = "The install did not finish, so Yuna will not start yet. This can be fixed, because her update mode cannot be overwritten. " + BootHelp + " Then click the same button again.";
 
         // Starts her and listens to what she reports. Returns a sentence to add to the result.
         string Restart(Dfu d, byte[] image)

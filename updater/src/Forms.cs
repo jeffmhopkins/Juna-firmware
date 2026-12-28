@@ -18,9 +18,10 @@ namespace JunaUpdater
         readonly Picture yuna, stages, icon, box;
         readonly Control choose = new Panel(), work = new Panel();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 1500 };
+        float fit = 1;                                      // below 1 on a screen that is too small for the window
         volatile bool busy, cancelWanted, mayCancel = true;
         int scanning, link;                                 // link: 0 not connected, 1 connected, 2 in update mode
-        Stage at; List<Stage> plan = new List<Stage>(); string mark = "info";
+        Stage at; List<Stage> plan = new List<Stage>(); readonly HashSet<Stage> visited = new HashSet<Stage>(); string mark = "info";
 
         const string Hello = "Switch the case off, take Yuna out far enough to reach her back, and connect her USB-C port to this computer. First time? Start with Back up only: it changes nothing on her.";
 
@@ -59,7 +60,7 @@ namespace JunaUpdater
             Controls.Add(details); Controls.Add(log); Controls.Add(choose); Controls.Add(work);
 
             // the information box
-            step = new Label { Name = "step", Text = Hello, BackColor = Look.Tint, ForeColor = Look.Ink, UseMnemonic = false }; step.SetBounds(344, 422, 522, 110);
+            step = new Label { Name = "step", Font = Look.F(10.5f, FontStyle.Regular), BackColor = Look.Tint, ForeColor = Look.Ink, UseMnemonic = false }; step.SetBounds(344, 422, 522, 110);
             icon = new Picture(304, 420, 34, 34, delegate(Graphics g) { Pic.Icon(g, mark, 17, 17, mark == "good" ? Look.Good : mark == "bad" ? Look.Bad : Look.Accent); }) { BackColor = Look.Tint };
             bar = new Bar { BackColor = Look.Tint, Visible = false }; bar.SetBounds(346, 514, 420, 9);
             cancel = new Push("cancel", "Cancel", 82, 30, false) { Location = new Point(784, 503), Visible = false, Enabled = false, BackColor = Look.Tint };
@@ -67,15 +68,16 @@ namespace JunaUpdater
             Controls.AddRange(new Control[] { bar, cancel, step, icon, box });
             ResumeLayout(true);
             Say(Hello, "info", Look.Ink);
-            ActiveControl = update;
+            ActiveControl = version[0];
 
             update.Click += delegate { OnUpdate(); };
             restore.Click += delegate { OnRestore(); };
-            backup.Click += delegate { Run("Backing up", new[] { Stage.Connect, Stage.BackUp, Stage.Restart }, delegate(Engine e) { return e.BackUpOnly(); }); };
-            settings.Click += delegate { Run("Start-up settings", new[] { Stage.Connect, Stage.Read, Stage.Save, Stage.Restart }, delegate(Engine e) { return e.Settings(); }); };
+            backup.Click += delegate { Run("Backing up", new[] { Stage.Loader, Stage.BackUp, Stage.Restart }, delegate(Engine e) { return e.BackUpOnly(); }); };
+            settings.Click += delegate { Run("Start-up settings", new[] { Stage.Loader, Stage.Read, Stage.Save, Stage.Restart }, delegate(Engine e) { return e.Settings(); }); };
             cancel.Click += delegate { cancelWanted = true; cancel.Enabled = false; };
             details.Click += delegate { log.Visible = !log.Visible; Swap(); if (log.Visible) { log.SelectionStart = log.TextLength; log.ScrollToCaret(); } };
             timer.Tick += delegate { Scan(); };
+            Load += delegate { fit = Look.Fit(this); if (fit < 1) Say(Hello, "info", Look.Ink); };
             Shown += delegate { Scan(); timer.Start(); };
             FormClosing += OnClosing;
         }
@@ -85,12 +87,13 @@ namespace JunaUpdater
         void Say(string t, string m, Color c)
         {
             mark = m; icon.Invalidate(); step.ForeColor = c; step.Height = (busy ? bar.Top : box.Bottom) - step.Top - step.Top + box.Top;
+            step.Width = box.Right - step.Left - icon.Width / 4;
             foreach (float size in new[] { 10.5f, 10, 9.5f, 9, 8.5f, 8, 7.5f })
             {
-                Font f = Look.F(size, FontStyle.Regular), old = step.Font;
-                bool fits = TextRenderer.MeasureText(t, f, new Size(step.Width - 8, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height <= step.Height || size == 7.5f;
-                if (!fits) { f.Dispose(); continue; }
-                step.Font = f; if (!old.Equals(Font)) old.Dispose();
+                Font f = Look.F(size * fit, FontStyle.Regular);
+                if (size > 7.5f && TextRenderer.MeasureText(t, f, new Size(step.Width - 8, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height > step.Height) { f.Dispose(); continue; }
+                Font old = step.Font;
+                if (f.Equals(old)) f.Dispose(); else { step.Font = f; old.Dispose(); }
                 break;
             }
             step.Text = t;
@@ -106,7 +109,8 @@ namespace JunaUpdater
         {
             if (boot) { DrawBack(g); return; }
             Color cable = link > 0 ? Look.Gold : Color.FromArgb(120, 108, 156);
-            bool dark = link == 2 || (busy && at > Stage.Connect && at < Stage.Restart) || version[2].Checked;
+            bool dark = link == 2 || version[2].Checked;
+            if (!dark) Pic.Text(g, "Juna's String lights screen", 11, FontStyle.Regular, Look.Pale, 0, 6, 270, 18, StringAlignment.Center);
             using (var p = new Pen(cable, 5) { StartCap = LineCap.Round, EndCap = LineCap.Round })
             {
                 g.DrawBezier(p, 135, 380, 135, 410, 135, 396, 135, link > 0 ? 428 : 398);
@@ -125,40 +129,45 @@ namespace JunaUpdater
             Pic.Box(g, 68, 76, 66, 44, 4, part); Pic.Text(g, "microSD", 13, FontStyle.Regular, Look.Pale, 140, 89, 76, 20);
             Pic.Disc(g, 101, 156, 17, Color.FromArgb(90, 222, 170, 80)); Pic.Disc(g, 101, 156, 11, Look.Gold); Pic.Disc(g, 101, 156, 6, Look.Plum); Pic.Text(g, "BOOT", 16, FontStyle.Bold, Look.Gold, 140, 145, 76, 24);
             Pic.Box(g, 78, 194, 46, 20, 9, part); Pic.Box(g, 84, 200, 34, 8, 4, Look.Plum); Pic.Text(g, "USB-C", 13, FontStyle.Regular, Look.Pale, 140, 195, 76, 20);
-            Pic.Text(g, "Drawing, not to scale", 11, FontStyle.Regular, Color.FromArgb(160, 148, 194), 0, 260, 270, 18, StringAlignment.Center);
-            string[] todo = { "Unplug the USB cable from her.", "Hold BOOT, and keep holding it.", "Plug the cable back in, then let go." };
-            for (int i = 0; i < 3; i++)
+            Pic.Text(g, "Drawing, not to scale", 11, FontStyle.Regular, Color.FromArgb(178, 167, 208), 0, 257, 270, 18, StringAlignment.Center);
+            string[] todo = { "Unplug the USB cable.", "Hold BOOT, and keep holding it.", "Plug the cable back in, then let go.", busy ? "That is all: it carries on by itself." : "Click the same button again." };
+            for (int i = 0; i < 4; i++)
             {
-                float y = 304 + i * 54; Pic.Disc(g, 40, y + 10, 14, Look.Gold); Pic.Text(g, (i + 1).ToString(), 15, FontStyle.Bold, Look.Plum, 26, y, 28, 22, StringAlignment.Center);
-                Pic.Text(g, todo[i], 14, FontStyle.Regular, Color.White, 64, y - (i == 2 ? 8 : 0), 196, 44);
+                float y = 290 + i * 50; Pic.Disc(g, 40, y + 10, 14, Look.Gold); Pic.Text(g, (i + 1).ToString(), 15, FontStyle.Bold, Look.Plum, 26, y, 28, 22, StringAlignment.Center);
+                Pic.Text(g, todo[i], 14, FontStyle.Regular, Color.White, 64, y - (i == 0 || (i == 3 && !busy) ? 0 : 8), 196, 44);
             }
         }
-        static readonly string[,] StageText =
+        static string[] About(Stage s)
         {
-            { "Connect", "Finds Yuna and switches her to update mode. Her screen goes blank, which is normal." },
-            { "Connect", "Follow the steps in the picture on the left. It carries on by itself." },
-            { "Back up", "Reads her firmware twice, compares the two, and saves it on this computer." },
-            { "Read", "Looks up the settings that are stored on her now." },
-            { "Install", "Writes the new firmware. The part she starts from goes in last." },
-            { "Check", "Reads everything back and compares every byte." },
-            { "Save", "Stores your choices, once you click Save to Yuna." },
-            { "Restart", "Starts her again." },
-        };
+            switch (s)
+            {
+                case Stage.Wait: return new[] { "Connect", "Plug a USB-C cable that carries data into Yuna's back and into this computer." };
+                case Stage.Boot: return new[] { "Connect", "Follow the steps in the picture on the left." };
+                case Stage.Connect: case Stage.Loader: return new[] { "Connect", "Finds Yuna and switches her to update mode. Her screen goes blank, which is normal." };
+                case Stage.BackUp: return new[] { "Back up", "Reads her firmware twice, compares the two, and saves it on this computer." };
+                case Stage.Read: return new[] { "Read", "Looks up the settings that are stored on her now." };
+                case Stage.Install: return new[] { "Install", "Writes the new firmware. The part she starts from goes in last." };
+                case Stage.Check: return new[] { "Check", "Reads everything back and compares every byte." };
+                case Stage.Save: return new[] { "Save", "Stores your choices, once you click Save to Yuna." };
+                default: return new[] { "Restart", "Starts her again. Leave the cable in for a moment." };
+            }
+        }
         string heading = ""; bool boot;                      // boot: show where the BOOT button is
         void DrawStages(Graphics g)
         {
             Pic.Text(g, heading, 19, FontStyle.Bold, Look.Ink, 22, 18, 590, 30);
-            int now = plan.IndexOf(at == Stage.Boot ? Stage.Connect : at);
+            int now = plan.IndexOf(at < Stage.Loader ? Stage.Loader : at);
             for (int i = 0; i < plan.Count; i++)
             {
-                float y = 86 + i * 66; bool done = i < now, here = i == now;
+                float y = 86 + i * 66; bool here = i == now, past = i < now, done = past && visited.Contains(plan[i]);
                 if (i + 1 < plan.Count) Pic.Lines(g, done ? Look.Accent : Look.Line, 3, 48, y + 20, 48, y + 46);
                 if (here) Pic.Box(g, 24, y - 28, 582, 56, 9, Look.Tint);
                 if (done) { Pic.Disc(g, 48, y, 15, Look.Accent); Pic.Tick(g, 48, y, 13, Color.White); }
+                else if (past) { Pic.Disc(g, 48, y, 15, Look.Line); Pic.Lines(g, Look.Soft, 3, 43, y, 53, y); }
                 else { Pic.Disc(g, 48, y, 15, here ? Look.Accent : Color.White); if (!here) Pic.Ring(g, 48, y, 14.5f, Look.Line, 2); Pic.Text(g, (i + 1).ToString(), 15, FontStyle.Bold, here ? Color.White : Look.Soft, 33, y - 10, 30, 22, StringAlignment.Center); }
-                int t = (int)(here ? at : plan[i]);
-                Pic.Text(g, StageText[t, 0], 15, FontStyle.Bold, done || here ? Look.Ink : Look.Soft, 78, y - 21, 510, 22);
-                Pic.Text(g, StageText[t, 1], 13, FontStyle.Regular, Look.Soft, 78, y + 1, 524, 20);
+                string[] t = About(here ? at : plan[i]);
+                Pic.Text(g, t[0], 15, FontStyle.Bold, done || here ? Look.Ink : Look.Soft, 78, y - 21, 510, 22);
+                Pic.Text(g, past && !done ? "Not done this time." : t[1], 13, FontStyle.Regular, Look.Soft, 78, y + 1, 524, 20);
             }
         }
 
@@ -175,11 +184,11 @@ namespace JunaUpdater
                     t = l > 0 ? "Yuna is connected,\nin update mode" : r > 0 ? "Yuna is connected" : "Yuna is not connected";
                 }
                 catch (Exception e) { t = "Could not look for USB devices: " + e.Message; }
-                Post(delegate { scanning = 0; if (!busy && status.Text != t) { status.Text = t; link = l > 0 ? 2 : r > 0 ? 1 : 0; yuna.Invalidate(); } });
+                Post(delegate { scanning = 0; if (!busy && status.Text != t) { status.Text = t; link = l > 0 ? 2 : r > 0 ? 1 : 0; if (link > 0) boot = false; yuna.Invalidate(); } });
             });
         }
 
-        static readonly Stage[] Whole = { Stage.Connect, Stage.BackUp, Stage.Install, Stage.Check, Stage.Restart };
+        static readonly Stage[] Whole = { Stage.Loader, Stage.BackUp, Stage.Install, Stage.Check, Stage.Restart };
         void OnUpdate()
         {
             byte[] image; string name;
@@ -222,9 +231,9 @@ namespace JunaUpdater
         {
             if (busy) return;
             busy = true; cancelWanted = false; mayCancel = true; shown = -2;
-            heading = what; plan = new List<Stage>(steps); at = Stage.Connect; boot = false;
+            heading = what; plan = new List<Stage>(steps); at = link == 0 ? Stage.Wait : Stage.Connect; visited.Clear(); boot = false;
             Buttons(false); status.Text = "Working"; log.Clear(); log.Visible = false; bar.Value = -1;
-            Say("Starting...", "wait", Look.Ink); yuna.Invalidate(); stages.Invalidate(); Swap(); cancel.Focus();
+            Say("Starting...", "wait", Look.Ink); yuna.Invalidate(); stages.Invalidate(); Swap(); details.Focus();
             var t = new Thread(delegate()
             {
                 string text; bool ok = false; var engine = new Engine(this);
@@ -241,9 +250,9 @@ namespace JunaUpdater
         }
         void Finished(string text, bool ok)
         {
-            busy = false; Swap(); Buttons(true); bar.Value = 0; update.Focus();
+            busy = false; Swap(); Buttons(true); bar.Value = 0; details.Focus();     // (not a button that would start something at a stray Enter)
             Say(text, ok ? "good" : "bad", ok ? Look.Good : Look.Bad);
-            boot = !ok && text.Contains(Engine.BootHelp); yuna.Invalidate();
+            boot = !ok && text.Contains(Engine.Interrupted); yuna.Invalidate();
             Scan();
         }
         void Buttons(bool on)
@@ -262,7 +271,8 @@ namespace JunaUpdater
 
         // ── IUi: called from the working thread ──
         void Post(Action a) { try { BeginInvoke(a); } catch (InvalidOperationException) { } }
-        public void Step(Stage s, string t) { Log(t); Post(delegate { at = s; boot = s == Stage.Boot; link = s == Stage.Connect ? link : s == Stage.Boot || s == Stage.Restart ? 0 : 2; Say(t, "wait", Look.Ink); yuna.Invalidate(); stages.Invalidate(); }); }
+        public void NotDone(Stage s) { Post(delegate { visited.Remove(s); stages.Invalidate(); }); }
+        public void Step(Stage s, string t) { Log(t); Post(delegate { at = s; visited.Add(s); boot = s == Stage.Boot; link = s <= Stage.Boot ? 0 : s == Stage.Connect ? 1 : 2; Say(t, "wait", Look.Ink); yuna.Invalidate(); stages.Invalidate(); }); }
         int shown = -2;
         public void Progress(int p)
         {
@@ -335,7 +345,7 @@ namespace JunaUpdater
             int first = files.FindIndex(delegate(BackupFile f) { return f.Info.Kind == ImageKind.Maker; });
             choice[first >= 0 ? first : 0].Checked = true;
             c.Controls.Add(AskForm.Buttons(this, "Restore", "Cancel"));
-            Controls.Add(c); ResumeLayout(true);
+            Controls.Add(c); ResumeLayout(true); Load += delegate { Look.Fit(this); };
             FormClosing += delegate(object s, FormClosingEventArgs e)
             {
                 if (DialogResult != DialogResult.OK) return;
@@ -395,7 +405,7 @@ namespace JunaUpdater
             c.Controls.Add(AskForm.Buttons(this, "Save to Yuna", "Cancel"));
             all.Controls.Add(c); all.Controls.Add(info);
             Controls.Add(all); ResumeLayout(true);
-            ActiveControl = screen; Explain(screen);
+            ActiveControl = screen; Explain(screen); Load += delegate { if (Look.Fit(this) < 1) Explain(screen); };
             FormClosing += delegate { if (DialogResult == DialogResult.OK) Apply(); };
         }
         ComboBox Line(string label, string[] items, int at)
