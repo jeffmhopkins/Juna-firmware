@@ -208,7 +208,7 @@ struct Babble {
     bool question = false, need = true, pend = false, wasFree = false; float pause = 0, phAt = 0; // phAt: where VOWEL was when the phrase was made up
     float semi = 0, semiE = 0, semiT = 0, vlen = 200;                     // the tune, in semitones around her note
     uint32_t clkT = kClkGone, clkP = kClkGone;                            // ms since the last clock pulse that was sung, and between the two before
-    uint32_t noteT = kClkGone, gap1 = kClkGone, gap2 = kClkGone;          // ms since the last note, and between the ones before: how fast she is played
+    uint32_t noteT = kClkGone, gap[8]; int iGap = 0;                      // ms since the last note, and between the ones before: how fast she is played
     int said = 0;                                                         // syllables since she last paused, talking by herself
 
     float U(){ rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (rng >> 8)/16777216.f; }
@@ -222,8 +222,8 @@ struct Babble {
                 g = 0;     do s.nu = U(); while(i && fabsf(s.nu - b.s[i-1].nu) < .18f && ++g < 32);
                 s.co = U(); s.hasCo = U(); s.red = U(); s.rr = U(); s.dl = .2f + .6f*U(); } } }
     void Reset(){                                                         // silent, at the start of a new phrase; the words stay
-        sp.Reset(); need = true; plain = pend = wasFree = false; pause = 0; since = low = 0; semi = semiE = semiT = 0; clkT = clkP = noteT = gap1 = gap2 = kClkGone; said = 0; }
-    float Quick() const { return (float)(gap1 < gap2 ? gap1 : gap2); }    // the shorter of the last two, so that a rest within a fast line does not count
+        sp.Reset(); need = true; plain = pend = wasFree = false; pause = 0; since = low = 0; semi = semiE = semiT = 0; clkT = clkP = noteT = kClkGone; for(uint32_t& g : gap) g = kClkGone; said = 0; }
+    float Quick() const { uint32_t m = kClkGone; for(uint32_t g : gap) if(g < m) m = g; return (float)m; }     // the shortest lately: a short note can come again
     // VOWEL 0..1 -> a place in the row of dialects, 0..5. Storyteller sits at 12 o'clock.
     static float Place(float k){ const float p = k < .5f ? k*4.f : 2.f + (k - .5f)*6.f; return p < 0.f ? 0.f : (p > NDIALECT - 1 ? (float)(NDIALECT - 1) : p); }
     static int Nearest(float k){ return (int)(Place(k) + .5f); }
@@ -286,7 +286,7 @@ struct Babble {
                 if(need && pause > 0 && since > 5) pause -= 1.f/rest; else { if(need) said = 0; Next(knob, false); } } }
         else {
             if(noteT < kClkGone) noteT++;
-            if(rise){ gap2 = gap1; gap1 = noteT; noteT = 0;
+            if(rise){ gap[iGap] = noteT; iGap = (iGap + 1) & 7; noteT = 0;
                 if(sp.InCoda() && Quick() >= 250.f){ pend = true; sp.speed = 2.f; } else Next(knob, true); }                       // finish the last word's ending first, quickly
             if(pend && (sp.idle || sp.i >= sp.n - 1))Next(knob, true);
             if(!gate && !pend) sp.Release();

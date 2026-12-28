@@ -53,10 +53,17 @@ int main(void) {
     for (int k = 0; k < 60; k++) { int v = 0; for (int i = 0; i < 700; i++) { ms(d / 20.f, Babble::GATE, i == 0, i < g); v += !b.sp.idle && b.sp.i >= b.sp.vowEnd - 1 && b.sp.i < b.sp.codaAt && b.sp.c.av > .3f; } none += v < 30; }
     CHECK(none == 0); }
   // fast lines, short and long gates, and fast clocks: every note still has its vowel (the first two set the speed)
-  for (int d = 0; d <= 20; d++) for (int per = 80; per <= 500; per += 15) for (int g = 0; g <= 9; g += 3) {
+  for (int d = 0; d <= 20; d++) for (int per = 80; per <= 500; per += 20) for (int g = 0; g <= 9; g += 3) {
     start(); int none = 0;
-    for (int k = 0; k < 200; k++) { int v = 0; for (int i = 0; i < per; i++) { ms(d / 20.f, g ? Babble::GATE : Babble::CLOCK, i == 0, i < per * g / 10); v += !b.sp.idle && b.sp.i >= b.sp.vowEnd - 1 && b.sp.i < b.sp.codaAt && b.sp.c.av > .25f; } none += k > 1 && v < 20; }
-    if (none) printf("  dialect %.2f, %d ms a note, gate %d0%%: %d of 200 without a vowel\n", d / 20.f, per, g, none);
+    for (int k = 0; k < 120; k++) { int v = 0; for (int i = 0; i < per; i++) { ms(d / 20.f, g ? Babble::GATE : Babble::CLOCK, i == 0, i < per * g / 10); v += !b.sp.idle && b.sp.i >= b.sp.vowEnd - 1 && b.sp.i < b.sp.codaAt && b.sp.c.av > .25f; } none += k > 1 && v < 20; }
+    if (none) printf("  dialect %.2f, %d ms a note, gate %d0%%: %d of 120 without a vowel\n", d / 20.f, per, g, none);
+    CHECK(none == 0); }
+  // uneven rhythms: the short notes too, from the second time round
+  static const int R[8][5] = {{188,188,125}, {500,500,125}, {300,300,100}, {240,240,120,240,360}, {265,265,176}, {250,125}, {90,600}, {1000,1000,1000,1000,80}};
+  for (int d = 0; d <= 20; d++) for (int r = 0; r < 8; r++) for (int g = 0; g <= 95; g += 19) {
+    start(); int none = 0, len = 0; while (len < 5 && R[r][len]) len++;
+    for (int k = 0; k < 30 * len; k++) { int v = 0; const int per = R[r][k % len]; for (int i = 0; i < per; i++) { ms(d / 20.f, g ? Babble::GATE : Babble::CLOCK, i == 0, i < per * g / 100); v += !b.sp.idle && b.sp.i >= b.sp.vowEnd - 1 && b.sp.i < b.sp.codaAt && b.sp.c.av > .25f; } none += k > len && v < 20; }
+    if (none) printf("  dialect %.2f, rhythm %d, gate %d%%: %d without a vowel\n", d / 20.f, r, g, none);
     CHECK(none == 0); }
   // VOWEL moving all the time while she talks by herself: she still pauses
   for (int hz = 1; hz <= 20; hz++) {

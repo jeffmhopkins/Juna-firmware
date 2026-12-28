@@ -112,7 +112,7 @@ With Babble on, the **VOWEL** knob or its CV jack picks the dialect. From left t
 - **Only CLOCK patched:** each pulse sings a syllable, and slow pulses in Bright and Bouncy often get extra ones too. Very fast clocks skip pulses, at most one syllable every 80 ms. When the clock stops she finishes the note and goes quiet, within about 4 seconds at most.
 - **Neither patched:** she talks by herself, and PITCH sets where her voice sits.
 
-*A lot* puts a syllable on every note. *Some* and *A little* leave more notes as plain vowels, or longer rests when she talks by herself. Note tail has no effect while Babble is on. The setting is kept, so with Babble on she starts talking at power-on unless Power-on is set to Muted, a GATE or CLOCK cable is in, or a face screen has the lever at chat.
+*A lot* puts a syllable on every note. *Some* and *A little* leave more notes as plain vowels, or longer rests when she talks by herself (up to about 10 seconds with *A little*). Note tail has no effect while Babble is on. The setting is kept, so with Babble on she starts talking at power-on unless Power-on is set to Muted, a GATE or CLOCK cable is in, or a face screen has the lever at chat.
 
 ## 4. What to check
 
