@@ -206,6 +206,7 @@ namespace JunaUpdater
             catch (UnauthorizedAccessException) { }
             Post(delegate { log.AppendText(line); });
         }
+        public void Front() { try { Invoke(new Action(Activate)); } catch (InvalidOperationException) { } }
         public void Cancellable(bool yes) { mayCancel = yes; Post(delegate { cancel.Enabled = busy && yes && !cancelWanted; }); }
         public bool Cancelled { get { return cancelWanted && mayCancel; } }
         public bool Ask(string title, string text, string yes, string no)

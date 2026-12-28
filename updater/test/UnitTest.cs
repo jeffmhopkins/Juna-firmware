@@ -95,6 +95,7 @@ sealed class TestUi : IUi
     public void Step(string t) { LastStep = t; }
     public void Progress(int p) { if (CancelAt >= 0 && p >= CancelAt && Can) Cancel = true; }
     public void Log(string t) { }
+    public void Front() { }
     public void Cancellable(bool y) { Can = y; }
     public bool Cancelled { get { return Cancel && Can; } }
     public bool Ask(string a, string b, string c, string d) { Asked++; return Answer; }
@@ -151,7 +152,7 @@ static class UnitTest
         File.Delete(file); Is(Backups.All()[0].Info.Kind == ImageKind.Maker, "second copy found");
 
         // interrupted at every stage, then run again
-        foreach (int n in new[] { 0, 1, 50, 100, 216, 217 })
+        foreach (int n in new[] { 0, 1, 50, 100, 216, 217, 218 })
         {
             Fresh(); c = new Chip { DieAfterWrites = n }; c.Put(yuna); r = Fails(delegate { return Make(c, new TestUi()).Update(juna, "Juna"); });
             Is(r != null && r.Contains("BOOT"), "interrupted " + n + ": " + r); Is(!Image.Inspect(Sub(c.Flash)).Runnable, "recognised as unfinished " + n);
@@ -166,13 +167,21 @@ static class UnitTest
             Fresh(); c = new Chip { DieAfterWrites = 20 }; c.Put(yuna); Fails(delegate { return Make(c, new TestUi()).Update(juna, "Juna"); }); c.DieAfterWrites = -1;
             c.Unreadable = at; u = new TestUi(); r = null;
             for (int k = 0; k < 2 && r == null; k++) { string e = Fails(delegate { return r = Make(c, u).Restore(yuna, "Yuna"); }); Is(e == null || e.Contains("BOOT"), "unreadable: " + e); }
-            Is(r != null && Image.StartsWith(c.Flash, yuna) && u.Asked == 0, "unreadable word at " + at.ToString("X")); Is(Files() == 1, "original backup kept");
+            Is(r != null && Image.StartsWith(c.Flash, yuna) && u.Asked <= 1, "unreadable word at " + at.ToString("X")); Is(Files() == 1, "original backup kept");
             c.DieAfterWrites = c.Writes; Fails(delegate { return Make(c, new TestUi()).Update(juna, "Juna"); }); c.DieAfterWrites = -1; c.Unstable = at;
             r = Make(c, u).Update(juna, "Juna"); Is(Image.StartsWith(c.Flash, juna), "unstable word at " + at.ToString("X"));
             Is(Directory.GetFiles(work, "unfinished*").Length == 0, "finished");
         }
         // ... on another computer, without its notes: it asks, and still gets there
-        Fresh(); c = new Chip { Unreadable = 0x9000 }; u = new TestUi(); Fails(delegate { return Make(c, u).Update(juna, "Juna"); }); r = Make(c, u).Update(juna, "Juna"); Is(u.Asked == 1 && Image.StartsWith(c.Flash, juna), "unfinished, other computer");
+        Fresh(); c = new Chip { Unreadable = 0x9000 }; u = new TestUi(); Fails(delegate { return Make(c, u).Update(juna, "Juna"); }); r = Make(c, u).Update(juna, "Juna"); Is(u.Asked == 2 && Image.StartsWith(c.Flash, juna), "unfinished, other computer");
+        // the notes say unreadable, but it is a healthy chip: "Try reading again" makes a normal backup first
+        Fresh(); Marker.Set("TEST", Marker.Unreadable); c = new Chip(); c.Put(yuna); u = new TestUi { Answer = false }; Make(c, u).Update(juna, "Juna"); Is(u.Asked == 1 && Directory.GetFiles(Backups.Folder).Length == 1 && Image.StartsWith(c.Flash, juna), "stale note");
+        // the first sector left as stable rubbish: asks, then repairs; the firmware's own start word intact but the rest hurt: never a normal backup
+        Fresh(); Marker.Set("TEST", ""); c = new Chip(); c.Put(new byte[0x20000]); u = new TestUi(); Make(c, u).Update(juna, "Juna"); Is(u.Asked == 1 && Image.StartsWith(c.Flash, juna), "rubbish in sector 0");
+        Fresh(); c = new Chip(); c.Put(yuna); Make(c, new TestUi()).BackUpOnly(); Marker.Set("TEST", ""); c.Flash[0x5000] ^= 1; Make(c, new TestUi()).Update(juna, "Juna"); Is(Files() == 1 && Image.StartsWith(Backups.All()[0].Data, yuna) && Image.StartsWith(c.Flash, juna), "hurt but runnable");
+        // the maker's firmware she came with stays the first choice
+        Fresh(); c = new Chip(); c.Put(yuna); c.Flash[0xD0000] = 1; Make(c, new TestUi()).Update(juna, "Juna"); foreach (string f in Directory.GetFiles(Backups.Folder)) File.SetLastWriteTime(f, DateTime.Now.AddHours(-1));
+        Make(c, new TestUi()).Restore(yuna, "Yuna"); Make(c, new TestUi()).Update(juna, "Juna"); Is(Files() == 3 && Backups.All()[0].Data[0xD0000] == 1, "original listed first");
         // an unreadable word without an unfinished install: refused
         Refuse("unreadable", juna, new Chip { Unreadable = 0x9000 }, yuna, new TestUi(), "gone", false);
         // damaged firmware that is not ours: kept, and only overwritten when told to

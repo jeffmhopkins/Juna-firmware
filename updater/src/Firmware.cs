@@ -13,6 +13,7 @@ namespace JunaUpdater
         public const int Sector = 0x20000;                  // 128 KB
         public const int AppSectors = 7;                    // firmware lives in sectors 0-6; sector 7 holds settings
         public const int AppSize = AppSectors * Sector;     // 917,504 bytes: what a backup holds
+        public const int Word = 32;                         // the smallest piece the chip can write
         public const uint Log1 = 0x080E0000;                // the settings log: sector 7 of either bank
         public const uint Log2 = 0x081E0000;
     }
@@ -89,8 +90,8 @@ namespace JunaUpdater
             if (ok && r.HasTag) r.Kind = r.Menu || Has(d, "String lights") ? ImageKind.Modified : ImageKind.Maker;
             else if (AllFF(d, 0, d.Length)) r.Kind = ImageKind.Blank;
             else if (r.HasTag) r.Kind = ImageKind.Damaged;
-            // Our own installs write the first block last, so an interrupted one always leaves the start empty.
-            else if (d.Length >= 1024 && AllFF(d, 0, 1024)) r.Kind = ImageKind.Damaged;
+            // Our own installs write the first flash word last, so an interrupted one leaves the start empty.
+            else if (d.Length >= 1024 && AllFF(d, 0, Flash.Word)) r.Kind = ImageKind.Damaged;
             else r.Kind = ImageKind.Unknown;
             return r;
         }

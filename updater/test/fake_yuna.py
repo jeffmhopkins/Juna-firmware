@@ -22,7 +22,7 @@ class Yuna:
         self.flash = bytearray(FF * 0x200000); self.flash[:len(firmware)] = firmware
         self.disk = fat16({b'YUNA    UPD': b'newer', b'IDLE    BIN': b'x' * 5000}) if card else None
         self.errors = []; self.writes = 0; self.erases = 0; self.die_after = None; self.protected = False; self.deaf = False; self.slow = 0; self.log = []
-        self.mode = None; self.sock = None; self.lock = threading.RLock(); self.loader_serial = '356D37703137'
+        self.mode = None; self.sock = None; self.lock = threading.RLock(); self.loader_serial = '200364500000'
         s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', port)); s.listen(5); self.srv = s
         threading.Thread(target=self.serve, daemon=True).start()
 

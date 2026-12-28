@@ -7,8 +7,9 @@ A Windows program that backs up, updates and restores a Yuna module over USB-C. 
 1. Switch the case off, take Yuna out far enough to reach the back, and connect her USB-C port to the computer. The cable must
    carry data.
 2. Start `JunaUpdater.exe`. Windows does not know this program, so it may say "Windows protected your PC": choose **More info**,
-   then **Run anyway**. If Smart App Control blocks it, there is no such choice; use the manual steps in `juna/flash-and-restore.md` (pull request 1).
-3. Click **Update**. The first time, Windows asks for permission to set up its own USB driver: choose **Yes**. If another program had set up a driver for this chip (DfuSe, Zadig), this replaces it.
+   then **Run anyway**. If Smart App Control blocks it, there is no such choice; use the
+   [manual steps](https://github.com/jeffmhopkins/juna-firmware/blob/main/juna/flash-and-restore.md) (there once pull request 1 is merged).
+3. Click **Update**. The first time, Windows asks for permission to set up its own USB driver: choose **Yes**. If another program had set up a driver for this chip (DfuSe, Zadig), this replaces it if needed.
 
 She normally switches to update mode by herself. If she does not, the program says when to hold the BOOT button on her back.
 
@@ -24,7 +25,7 @@ the new firmware. `Documents\Juna\updater-log.txt` says what the program did.
 ## How it stays safe
 - It reads the old firmware twice and saves it before it erases anything. If the readings differ, it stops.
 - It only writes to a device that has Yuna's memory layout and firmware on it (or an unfinished install).
-- The first block is written last, after the rest has been checked. An interrupted install is recognised, never saved as a backup, and finished by clicking
+- The word she starts from is written last, after the rest has been checked. An interrupted install is recognised, never saved as a backup, and finished by clicking
   Update again. The chip's update mode is in ROM and cannot be overwritten.
 - It never sends mass erase, read unprotect or option bytes, and never writes the second flash bank.
 
