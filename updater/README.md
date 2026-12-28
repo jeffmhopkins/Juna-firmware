@@ -30,6 +30,8 @@ the new firmware. `Documents\Juna\updater-log.txt` says what the program did.
   Update again. The chip's update mode is in ROM and cannot be overwritten.
 - It never sends mass erase, read unprotect or option bytes, and never writes the second flash bank.
 
+Licenses of the program and of the firmware inside it: `LICENSES.txt`.
+
 ## Build and test
 `./build.sh` makes `JunaUpdater.exe` on Linux. `firmware/` holds what it installs: `juna.bin` (pull request 1),
 `juna-babble.bin` (pull request 2) and the maker's source compiled unchanged.
