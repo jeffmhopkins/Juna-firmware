@@ -4,6 +4,7 @@ syms(){ arm-none-eabi-nm $1 | awk 'NF==3{print $1,substr($3,1,38)}' > $2; }
 P=$(python3 -c 'import unicorn,os;print(os.path.dirname(unicorn.__file__))')   # pip install unicorn
 export ELF=${ELF:-../../build/yuna_voice.elf}
 bsim(){ gcc -O2 -I$P/include yunasim.c $P/lib/libunicorn.so.2 -Wl,-rpath,$P/lib -o yunasim 2>&1 | grep error; }
+bbench(){ gcc -O2 -I$P/include voicebench.c $P/lib/libunicorn.so.2 -Wl,-rpath,$P/lib -o voicebench 2>&1 | grep error; }
 prof(){ python3 - $1 $2 <<'X'
 import os,sys,subprocess,collections
 r=[l.split() for l in open(sys.argv[1])]; o=subprocess.run(['arm-none-eabi-addr2line','-e',os.environ['ELF'],'-i','-f']+[a for a,_ in r],capture_output=True,text=True)

@@ -24,6 +24,8 @@ static const char* const kStyle[] = {"Connected", "Always"};
 static const char* const kTail[]  = {"Normal", "2x longer", "4x longer", "Half"};
 static const char* const kClock[] = {"Arpeggio", "Together"};
 static const char* const kPower[] = {"Singing", "Muted"};
+static const char* const kBabble[] = {"Off", "A lot", "Some", "A little"};
+static void babble_apply(int i) { voice_set_babble(i); }
 static void rate_apply(int i)  { voice_set_vibrato_rate(i ? 2.0f + (float)i : 0.0f); }
 static void style_apply(int i) { voice_set_glide_always(i == 1); }
 static void tail_apply(int i)  { static const float k[4] = {1.0f, 2.0f, 4.0f, 0.5f}; voice_set_tail(k[i & 3]); }
@@ -33,6 +35,7 @@ static void power_apply(int i) { (void)i; }     // read once, in options_load
 #define CHOICE(a, f) .name = a, .n = sizeof a / sizeof a[0], .apply = f
 static const option_t kOpt[] = {
   {{"Screen",        MK_SCREEN}, OPT_NONE},
+  {{"Babble",        MK_VALUE}, OPT_BABBLE,      "VOWEL picks dialect", 0,             CHOICE(kBabble, babble_apply)},
   {{"Vibrato",       MK_VALUE}, OPT_VIB,         "or turn VOICE",      JACK_VOICE_CV, .text = vib_text, .step = vib_step, .get = vib_get, .set = vib_put},
   {{"Vibrato speed", MK_VALUE}, OPT_VIB_RATE,    0, 0,                                CHOICE(kRate, rate_apply)},
   {{"Glide",         MK_VALUE}, OPT_GLIDE,       "or turn PITCH",      JACK_PITCH_CV, .text = glide_text, .step = glide_step, .get = glide_get, .set = glide_put},

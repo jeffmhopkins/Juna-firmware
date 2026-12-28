@@ -10,6 +10,7 @@ typedef struct {
   uint32_t clk_pulses;
   uint32_t onsets;   // note onsets heard (gate, or clock with no gate patched), for the scope flash
   uint32_t gate_rises;   // rising edges on GATE while it is patched (the PERF gate accent)
+  float mouth;             // Babble: the vowel she is saying, 0..4 = AH EH EE OH OO; -1 = Babble is off
   float clk_period_s;   // time between the last two clock pulses, s (0 = none yet)
 } voice_status_t;
 void voice_init(float sample_rate);
@@ -23,6 +24,7 @@ void voice_set_vibrato_rate(float hz);      // vibrato speed; 0 = each voice's o
 void voice_set_glide_always(bool on);       // true: glide also into notes that follow a gap in GATE (default off)
 void voice_set_tail(float mul);             // length of the fall after a gate, x the voice's own (default 1)
 void voice_set_clock_chord(bool whole);     // true: CLOCK does not arpeggiate the chord (default off)
+void voice_set_babble(int amount);          // a made-up language, VOWEL = dialect: 0 off (default), 1 a lot, 2 some, 3 a little
 void voice_set_mode(bool sing);
 void voice_get_status(voice_status_t* s);
 // reel soundtrack (master clock for the face video)
