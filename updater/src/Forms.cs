@@ -39,12 +39,13 @@ namespace JunaUpdater
             title = Look.Text("What should go on Yuna?", 14, FontStyle.Bold, Look.Ink); title.Location = new Point(22, 16); choose.Controls.Add(title);
             version = new[]
             {
-                new Choice("version0", "Juna", "The maker's firmware, plus the String lights screen and a settings menu on the SHH button. Start with this one.", 24, 52, 286, 136, 88, delegate(Graphics g) { Pic.YunaScreen(g, 5, 2, 24, 84); }),
-                new Choice("version1", "Juna with Babble", "All of Juna, and she can also speak a made-up language. That starts switched off: turn it on in Start-up settings.", 320, 52, 286, 136, 88, delegate(Graphics g) { Pic.YunaScreen(g, 5, 2, 24, 84); Speech(g, 36, 84); }),
-                new Choice("version2", "Another firmware file", "A .bin that you choose yourself, such as the maker's official one.", 24, 196, 582, 44, 28, delegate(Graphics g) { Pic.Icon(g, "file", 14, 22, Look.Accent); })
+                new Choice("version0", "Juna", "The maker's firmware, plus the String lights screen and a settings menu on the SHH button. Start with this one.", 0, 0, 286, 136, 88, delegate(Graphics g) { Pic.YunaScreen(g, 5, 2, 24, 84); }),
+                new Choice("version1", "Juna with Babble", "All of Juna, and she can also speak a made-up language. That starts switched off: turn it on in Start-up settings.", 296, 0, 286, 136, 88, delegate(Graphics g) { Pic.YunaScreen(g, 5, 2, 24, 84); Speech(g, 36, 84); }),
+                new Choice("version2", "Another firmware file", "A .bin that you choose yourself, such as the maker's official one.", 0, 144, 582, 44, 28, delegate(Graphics g) { Pic.Icon(g, "file", 14, 22, Look.Accent); })
             };
             version[0].Checked = true;
-            foreach (Choice v in version) { choose.Controls.Add(v); v.CheckedChanged += delegate { yuna.Invalidate(); }; }
+            var three = new Panel(); three.SetBounds(24, 52, 582, 188); choose.Controls.Add(three);      // (by themselves: the arrow keys go round everything in one panel)
+            foreach (Choice v in version) { three.Controls.Add(v); v.CheckedChanged += delegate { yuna.Invalidate(); }; }
             update = new Push("update", "Update", 582, 50, true) { Location = new Point(24, 250) }; choose.Controls.Add(update);
             Label n = Look.Text("Backs up what is on Yuna first, then installs and checks the new firmware.", 9, FontStyle.Regular, Look.Soft); n.Location = new Point(22, 303); choose.Controls.Add(n);
             backup = new Push("backup", "Back up only", 188, 76, false, "save", "Saves her firmware here. Changes nothing on her.") { Location = new Point(24, 326) };
@@ -110,7 +111,7 @@ namespace JunaUpdater
             if (boot) { DrawBack(g); return; }
             Color cable = link > 0 ? Look.Gold : Color.FromArgb(120, 108, 156);
             bool dark = link == 2 || version[2].Checked;
-            if (!dark) Pic.Text(g, "Juna's String lights screen", 11, FontStyle.Regular, Look.Pale, 0, 6, 270, 18, StringAlignment.Center);
+            if (!dark) Pic.Text(g, "Preview: Juna's String lights", 11, FontStyle.Regular, Look.Pale, 0, 6, 270, 18, StringAlignment.Center);
             using (var p = new Pen(cable, 5) { StartCap = LineCap.Round, EndCap = LineCap.Round })
             {
                 g.DrawBezier(p, 135, 380, 135, 410, 135, 396, 135, link > 0 ? 428 : 398);
@@ -152,11 +153,12 @@ namespace JunaUpdater
                 default: return new[] { "Restart", "Starts her again. Leave the cable in for a moment." };
             }
         }
-        string heading = ""; bool boot;                      // boot: show where the BOOT button is
+        string heading = ""; bool boot, unplugged;           // boot: show where the BOOT button is, until she has been unplugged and is back
+        int Now { get { return plan.IndexOf(at < Stage.Loader ? Stage.Loader : at); } }
         void DrawStages(Graphics g)
         {
             Pic.Text(g, heading, 19, FontStyle.Bold, Look.Ink, 22, 18, 590, 30);
-            int now = plan.IndexOf(at < Stage.Loader ? Stage.Loader : at);
+            int now = Now;
             for (int i = 0; i < plan.Count; i++)
             {
                 float y = 86 + i * 66; bool here = i == now, past = i < now, done = past && visited.Contains(plan[i]);
@@ -184,7 +186,7 @@ namespace JunaUpdater
                     t = l > 0 ? "Yuna is connected,\nin update mode" : r > 0 ? "Yuna is connected" : "Yuna is not connected";
                 }
                 catch (Exception e) { t = "Could not look for USB devices: " + e.Message; }
-                Post(delegate { scanning = 0; if (!busy && status.Text != t) { status.Text = t; link = l > 0 ? 2 : r > 0 ? 1 : 0; if (link > 0) boot = false; yuna.Invalidate(); } });
+                Post(delegate { scanning = 0; if (!busy && status.Text != t) { status.Text = t; link = l > 0 ? 2 : r > 0 ? 1 : 0; if (link == 0) unplugged = true; else if (unplugged) boot = false; yuna.Invalidate(); } });
             });
         }
 
@@ -244,15 +246,15 @@ namespace JunaUpdater
                 catch (Exception e) { text = "Something unexpected went wrong: " + e.Message + engine.AfterStop; Log(e.ToString()); }
                 Native.SetThreadExecutionState(0x80000000);
                 Log(text);
-                Post(delegate { Finished(text, ok); });
+                Post(delegate { Finished(text, ok && !engine.Doubt); });
             });
             t.IsBackground = true; t.SetApartmentState(ApartmentState.STA); t.Start();
         }
         void Finished(string text, bool ok)
         {
-            busy = false; Swap(); Buttons(true); bar.Value = 0; details.Focus();     // (not a button that would start something at a stray Enter)
+            busy = false; log.Visible = false; Swap(); Buttons(true); bar.Value = 0; details.Focus();     // (not a button that would start something at a stray Enter)
             Say(text, ok ? "good" : "bad", ok ? Look.Good : Look.Bad);
-            boot = !ok && text.Contains(Engine.Interrupted); yuna.Invalidate();
+            boot = !ok && text.Contains(Engine.Interrupted); unplugged = false; yuna.Invalidate();
             Scan();
         }
         void Buttons(bool on)
@@ -272,7 +274,7 @@ namespace JunaUpdater
         // ── IUi: called from the working thread ──
         void Post(Action a) { try { BeginInvoke(a); } catch (InvalidOperationException) { } }
         public void NotDone(Stage s) { Post(delegate { visited.Remove(s); stages.Invalidate(); }); }
-        public void Step(Stage s, string t) { Log(t); Post(delegate { at = s; visited.Add(s); boot = s == Stage.Boot; link = s <= Stage.Boot ? 0 : s == Stage.Connect ? 1 : 2; Say(t, "wait", Look.Ink); yuna.Invalidate(); stages.Invalidate(); }); }
+        public void Step(Stage s, string t) { Log(t); Post(delegate { at = s; visited.Add(s); boot = s == Stage.Boot; link = s <= Stage.Boot ? 0 : s == Stage.Connect ? 1 : 2; Say(t, "wait", Look.Ink); yuna.Invalidate(); stages.Invalidate(); stages.AccessibleDescription = About(s)[0] + ", step " + (Now + 1) + " of " + plan.Count; }); }
         int shown = -2;
         public void Progress(int p)
         {
@@ -450,7 +452,7 @@ namespace JunaUpdater
             if (now != 0)
             {
                 at = names.IndexOf(value(now) == 0 ? "Off" : Math.Round(value(now)) + unit);
-                if (at < 0) { at = names.Count; names.Add(Math.Round(value(now)) + unit + " (set with the knob)"); codes.Add(now); }
+                if (at < 0) { at = names.Count; names.Add(Math.Round(value(now)) == 0 ? "Almost off" : Math.Round(value(now)) + unit + " (set with the knob)"); codes.Add(now); }
             }
             Put(label, slot, names, codes, at, 3);
         }

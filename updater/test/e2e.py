@@ -51,6 +51,7 @@ def go(button, what, says, s=240):
 def backups(): return [f for f in os.listdir(folder) if f.endswith('.bin')] if os.path.isdir(folder) else []
 
 shot('1-start')
+w.type_keys('{DOWN}{DOWN}{DOWN}'); check(c('version0').is_selected(), 'the arrow keys go round the three versions only')
 # 1. click first, plug in later; the whole first update from the running maker's firmware, driver setup included
 c('update').click(); time.sleep(2); check('Waiting for Yuna' in text('step'), 'waits for the cable'); shot('2-waiting')
 before = bytes(y.flash); t = time.time(); y.plug()
@@ -91,7 +92,7 @@ finish('restore'); check('is back on Yuna' in text('step') and y.flash[:0xE0000]
 root = next((f'{l}:\\' for l in 'DEFGHIJ' if os.path.exists(f'{l}:\\IDLE.BIN')), None); wait(lambda: any(os.path.exists(f'{l}:\\IDLE.BIN') for l in 'DEFGHIJ'), 30, 'card drive')
 root = next((f'{l}:\\' for l in 'DEFGHIJ' if os.path.exists(f'{l}:\\IDLE.BIN')), None); f = open(root + 'IDLE.BIN', 'rb') if root else None
 c('backup').click(); d = w.child_window(title="Yuna's card is in use", control_type='Window'); check(wait(lambda: d.exists(), 60, 'card in use'), 'says the card is in use')
-grab(d, '6-card-in-use'); f.close(); d.child_window(auto_id='ok').click(); finish('back up only'); check('backup is saved' in text('step'), 'back up only: ' + text('step')); shot('6-backed-up')
+grab(d, '6-card-in-use'); f.close(); y.slow = .003; d.child_window(auto_id='ok').click(); wait(lambda: 'Backing up' in text('step'), 60, 'backing up only'); time.sleep(1.5); shot('6-backing-up'); y.slow = 0; finish('back up only'); check('backup is saved' in text('step'), 'back up only: ' + text('step')); shot('6-backed-up')
 # 7. another program's driver on the loader (another device class, no interface of ours): replaced
 y.plug(boot=True); time.sleep(6); other_driver(); c('backup').click(); finish('other driver'); check('backup is saved' in text('step'), 'replaces another driver: ' + text('step'))
 wait(lambda: y.mode == 'run', 20, 'runs again'); time.sleep(3)

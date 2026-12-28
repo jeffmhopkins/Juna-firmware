@@ -141,6 +141,7 @@ static class UnitTest
         string r = Make(c, u).Update(juna, "Juna");
         Is(r.StartsWith("Juna is installed and checked"), r); Is(Image.StartsWith(c.Flash, juna) && c.Started, "installed");
         Is(string.Join(" ", u.Stages) == "Loader BackUp Install Check Restart", "the steps shown: " + string.Join(" ", u.Stages));
+        { var bare = new Chip(); var en = Make(bare, new TestUi()); en.BackUpOnly(); Is(en.Doubt, "nothing to back up is no success"); var good = new Chip(); good.Put(yuna); en = Make(good, new TestUi()); en.BackUpOnly(); Is(!en.Doubt, "a backup is one"); }
         Is(c.Order[c.Order.Count - 1] == 0x08000000, "first block written last");
         bool same = true; for (int k = 0xE0000; k < 0x200000; k++) same &= c.Flash[k] == before[k]; Is(same, "settings untouched");
         Is(Files() == 1 && Backups.All()[0].Info.Kind == ImageKind.Maker, "one backup");

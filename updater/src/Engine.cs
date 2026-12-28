@@ -157,6 +157,7 @@ namespace JunaUpdater
         bool inLoader;                                      // she is in update mode, with a blank screen
         string serial = "";
         bool whole = true;                                  // the firmware found on her is a complete backup, as far as can be told
+        public bool Doubt;                                  // it went through, but the result is not what was asked for
         // To add to a message when the work stopped early.
         public string AfterStop { get { return inLoader && !touched ? " If her screen stays blank, unplug the USB cable and plug it in again to start her." : ""; } }
 
@@ -195,7 +196,8 @@ namespace JunaUpdater
         {
             return With(false, delegate(Dfu d)
             {
-                if (Backup(d, false) == null) return "There is no complete firmware on Yuna to back up. Nothing was changed. If an install was interrupted, click Update to finish it.";
+                bool none = Backup(d, false) == null; Doubt = none || !whole;
+                if (none) return "There is no complete firmware on Yuna to back up. Nothing was changed. If an install was interrupted, click Update to finish it.";
                 if (!whole) return "A copy is saved in " + Backups.Folder + " as an Incomplete file. An install was interrupted earlier, so the copy may not be complete, and Restore does not list it. Nothing on Yuna was changed." + Restart(d, null);
                 return "The backup is saved in " + Backups.Folder + ". Nothing on Yuna was changed." + Restart(d, null);
             });
@@ -561,7 +563,10 @@ namespace JunaUpdater
             ImageInfo want = Image.Inspect(image);
             bool juna = m.Groups[1].Value.IndexOf("String lights", StringComparison.Ordinal) >= 0;
             if (juna != (want.Kind == ImageKind.Modified) || m.Groups[2].Value != want.Version)
+            {
+                Doubt = true;
                 return " But she started with different firmware (" + m.Groups[1].Value + " " + m.Groups[2].Value + "). A YUNA.UPD file on her card probably replaced it: delete that file and install again.";
+            }
             return " She restarted and reports the right version. Eject her drive if one appeared, unplug her, and put her back with the case still off.";
         }
     }
