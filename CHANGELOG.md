@@ -14,13 +14,14 @@
   - The defaults are the 1.0.0 behaviour (vibrato 12 cents, glide 60 ms, the first choice of the others). Changes are kept across power-off, saved when the menu closes.
 - New **Babble** mode, in the menu, off by default: she speaks a made-up language. VOWEL (knob or CV) picks the dialect:
   Lullaby, Bright, Storyteller (12 o'clock), Rolling, Hushed, Bouncy.
-  - GATE: each gate sings a syllable, held as long as the gate (in Bright and Bouncy a long one gets a second syllable). CLOCK without GATE: a syllable each pulse, at most one every
-    80 ms; after the last pulse she finishes the note (held 4 s at most). Neither: she talks at her own pace, and her pitch moves like speech.
+  - GATE: each gate sings a syllable, held as long as the gate (in Bright and Bouncy a long one often gets more syllables). Notes under a quarter
+    of a second get shorter consonants, so that the vowel is still heard. CLOCK without GATE: a syllable each pulse, at most one every
+    80 ms (a slow clock can get more syllables too, as with gates); after the last pulse she finishes the note (held 4 s at most). Neither: she talks at her own pace, and her pitch moves like speech.
   - A lot: every note. Some / A little: about half / a fifth of the words, plain vowels between; by herself, longer rests.
   - PITCH, CHORD, VOICE, glide and vibrato work as before. Note tail, CHOP's hits and the VOWEL knob's own syllables and RAW
     do not apply. The birds' beaks and the bulbs follow the vowel she is saying, and Display shows the dialect.
-  - Speech by rule after D. H. Klatt (1980), own code (`src/babble.h`). While it is off, the synth runs the same
-    instructions as before; Babble has its own compiled copy of the audio loop.
+  - Speech by rule after D. H. Klatt (1980), own code (`src/babble.h`). Babble has its own compiled copy of the audio
+    loop. While it is off the synth sounds the same as before: every sample equal, except rounding in the MA syllable (below -115 dB).
 - The face modes are called Juna on the screen. File names on the card, the band bus, USB and updates still say Yuna.
 - The version number stays 1.0.0, so an official YUNA.UPD with a higher version still installs over it.
 

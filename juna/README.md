@@ -17,7 +17,7 @@ It covers the screen, knobs, jacks, SHH button, sound, card reading and the sett
 true timing. The face clips it uses are plain colours with a moving bar, not the maker's videos.
 
 Needs gcc, `arm-none-eabi-nm`, ffmpeg and Python 3 with `unicorn`, `numpy` and `pillow`. After `make` in the repository,
-in `simulator/` with bash (it writes large files there; the 55 s demo takes several minutes):
+in `simulator/` with bash (it writes large files there; the 56 s demo takes several minutes):
 
 ```
 . ./lib.sh
@@ -26,10 +26,10 @@ syms $ELF syms.txt                            # must come from the same build as
 python3 mkcard.py                             # card.img
 python3 demo.py                               # demo.txt, the knob and button script
 touch blank.img                               # empty settings flash
-run demo ../../build/yuna_voice.bin syms.txt 55 card.img blank.img; cat demo.log
+run demo ../../build/yuna_voice.bin syms.txt 56 card.img blank.img; cat demo.log
 python3 vid2.py demo.mp4
 ```
-`python3 babble.py` instead of `demo.py` makes the Babble demo; give `run` 58 instead of 55 seconds.
+`python3 babble.py` instead of `demo.py` makes the Babble demo; give `run` 58 instead of 56 seconds.
 
 ### How much of the chip the voice needs
 `voicebench` calls the audio routine of the real firmware file directly, with scripted knobs, cables and gates, and writes its

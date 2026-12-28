@@ -30,7 +30,7 @@ Update mode is built into the chip and cannot be overwritten, so you can always 
 
 ## 2. Back up, then install
 
-Make the backup once, before the first install, and never overwrite it. Keep a second copy somewhere safe. If you already installed `yuna-string-lights.bin`, keep the backup you made before that and do not make a new one. If the backup itself gets cut short and you have not installed anything yet, delete the incomplete file and make it again.
+Make the backup once, before the first install, and never overwrite it. Keep a second copy somewhere safe. If you already installed `yuna-string-lights.bin` or an earlier `juna.bin`, keep the backup you made before that and do not make a new one. If the backup itself gets cut short and you have not installed anything yet, delete the incomplete file and make it again.
 
 To see a file's exact size, click it and press Cmd-I on a Mac. On Windows, right-click it, choose Properties, and read **Size**, not Size on disk.
 
@@ -108,8 +108,8 @@ The menu does not open while a computer has her card.
 
 With Babble on, the **VOWEL** knob or its CV jack picks the dialect. From left to right: Lullaby, Bright, Storyteller (12 o'clock), Rolling, Hushed, Bouncy. A new dialect takes over from the next word or so, and the Display screen shows its name at once.
 
-- **GATE patched:** each gate sings a syllable for as long as the gate lasts. In Bright and Bouncy a long gate gets a second syllable after about a quarter of a second.
-- **Only CLOCK patched:** each pulse sings a syllable. Very fast clocks skip pulses, at most one syllable every 80 ms. When the clock stops she finishes the note and goes quiet, within about 4 seconds at most.
+- **GATE patched:** each gate sings a syllable for as long as the gate lasts. In Bright and Bouncy a long gate often goes on with one or more extra syllables, about every quarter of a second.
+- **Only CLOCK patched:** each pulse sings a syllable, and slow pulses in Bright and Bouncy often get extra ones too. Very fast clocks skip pulses, at most one syllable every 80 ms. When the clock stops she finishes the note and goes quiet, within about 4 seconds at most.
 - **Neither patched:** she talks by herself, and PITCH sets where her voice sits.
 
 *A lot* puts a syllable on every note. *Some* and *A little* leave more notes as plain vowels, or longer rests when she talks by herself. Note tail has no effect while Babble is on. The setting is kept, so with Babble on she starts talking at power-on unless Power-on is set to Muted, a GATE or CLOCK cable is in, or a face screen has the lever at chat.
@@ -122,7 +122,7 @@ Do this at low volume first.
 - All four knobs feel as quick as before, and the sound has no clicks.
 - A short tap on SHH mutes her, and holding it 2 seconds opens the menu.
 - After turning the case off and on, she comes back in String lights.
-- Turn Babble on, at A lot. Listen for clicks or dropouts in every dialect while the birds are on screen, with CHORD up and VOICE at a few places. This has only run in a simulator, so it is the first real test of its speed. If anything stutters, set Babble back to Off: the sound is then exactly what it was without Babble.
+- Turn Babble on, at A lot. Listen for clicks or dropouts in every dialect while the birds are on screen, with CHORD up and VOICE at a few places. This has only run in a simulator, so it is the first real test of its speed. If anything stutters, set Babble back to Off: she then sounds the same as without Babble.
 
 ## Going back
 

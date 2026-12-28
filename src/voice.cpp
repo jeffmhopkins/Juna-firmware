@@ -464,8 +464,8 @@ static struct {                                        // filter states and leve
     float x1 = 0.f, x2 = 0.f, e1 = 0.f, e2 = 0.f, eF = 0.f, eS = 0.f, eRef = 0.f, gL = 1.f;
 } kept;                                                // for both versions below, so changing over does not disturb them
 
-// Compiled twice. BAB = false is the synth without Babble, instruction for instruction what it was before there was one, so
-// that Babble cannot change her sound while it is off; BAB = true runs while Babble is on or being switched on or off.
+// Compiled twice. BAB = false is the synth without Babble, the same code as before there was one, so that Babble cannot
+// change her sound while it is off (the compiler may round differently: 1.5e-6 at most, measured in the MA syllable); BAB = true runs while Babble is on or being switched on or off.
 template<bool BAB> static void voice_block(int32_t* out, int frames)
 {
     const uint32_t t0 = DWT->CYCCNT;

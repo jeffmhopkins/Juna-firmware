@@ -123,6 +123,12 @@ struct Speaker {
         if(nx && nx != HH){ float o[3]; Locus(nx, v.b, o); for(int k=0;k<3;k++) o[k] = v.b[k] + (o[k] - v.b[k])*.75f; Add(Base(o, v.bw, lvl*.85f, Voiceless(nx) ? 30 : 38, 38)); }
         if(y.co[0]){ Cons(y.co[0], v.b, true, 0, y.co[1]); if(y.co[1]) Cons(y.co[1], v.b, true, y.co[0], 0); }
         if(sing || last){ Seg e = q[n-1]; e.av = e.ah = e.af = 0; e.fr = -1; e.ms = e.tr = sing ? 120 : 90; e.hold = false; Add(e); } }
+    // fast notes: the opening consonants take at most room ms, so that the vowel is heard before the next note comes
+    void Fit(float room){
+        const int v = vowEnd - 1; float w = 0; for(int k=0;k<v;k++) w += q[k].ms;
+        if(w <= room) return;
+        const float r = room/w; for(int k=0;k<v;k++){ q[k].ms *= r; q[k].tr *= r; }
+        q[v].tr = fmaxf(q[v].tr*r, 25.f); }
     void Reset(){ n = i = vowEnd = codaAt = 0; t = vt = 0; c = from = Mouth(); idle = true; rel = false; }
     void Release(){ rel = true; }
     bool InCoda() const { return !idle && i >= codaAt && i < n - 1; }
@@ -202,6 +208,8 @@ struct Babble {
     bool question = false, need = true, pend = false, wasFree = false; float pause = 0, phAt = 0; // phAt: where VOWEL was when the phrase was made up
     float semi = 0, semiE = 0, semiT = 0, vlen = 200;                     // the tune, in semitones around her note
     uint32_t clkT = kClkGone, clkP = kClkGone;                            // ms since the last clock pulse that was sung, and between the two before
+    uint32_t noteT = kClkGone, gap1 = kClkGone, gap2 = kClkGone;          // ms since the last note, and between the ones before: how fast she is played
+    int said = 0;                                                         // syllables since she last paused, talking by herself
 
     float U(){ rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (rng >> 8)/16777216.f; }
     static int Pick(float r, int n){ const int k = (int)(r*n); return k >= n ? n - 1 : k; }
@@ -214,7 +222,8 @@ struct Babble {
                 g = 0;     do s.nu = U(); while(i && fabsf(s.nu - b.s[i-1].nu) < .18f && ++g < 32);
                 s.co = U(); s.hasCo = U(); s.red = U(); s.rr = U(); s.dl = .2f + .6f*U(); } } }
     void Reset(){                                                         // silent, at the start of a new phrase; the words stay
-        sp.Reset(); need = true; plain = pend = wasFree = false; pause = 0; since = low = 0; semi = semiE = semiT = 0; clkT = clkP = kClkGone; }
+        sp.Reset(); need = true; plain = pend = wasFree = false; pause = 0; since = low = 0; semi = semiE = semiT = 0; clkT = clkP = noteT = gap1 = gap2 = kClkGone; said = 0; }
+    float Quick() const { return (float)(gap1 < gap2 ? gap1 : gap2); }    // the shorter of the last two, so that a rest within a fast line does not count
     // VOWEL 0..1 -> a place in the row of dialects, 0..5. Storyteller sits at 12 o'clock.
     static float Place(float k){ const float p = k < .5f ? k*4.f : 2.f + (k - .5f)*6.f; return p < 0.f ? 0.f : (p > NDIALECT - 1 ? (float)(NDIALECT - 1) : p); }
     static int Nearest(float k){ return (int)(Place(k) + .5f); }
@@ -256,7 +265,8 @@ struct Babble {
         if(last){ if(question){ semi -= .5f; semiE = semi + 5.f*D.tune; } else semiE = semi - 3.2f*D.tune; }
         sp.Start(cur, sing, vlen, nx, stressed ? 1.f : D.soft, last || (sing && wend));
         if(!sing){ sp.speed = fminf(1.35f, fmaxf(.75f, D.speed)); for(int k=sp.vowEnd-1;k<sp.codaAt;k++) sp.q[k].ms *= sp.speed; }
-        since = 0; iph++; pause = 0; pend = false;
+        else { const float g = Quick(); sp.Fit(fmaxf(8.f, fmaxf(.4f*g, 1.2f*g - 100.f) - (float)noteT)); }                // (noteT: this one may have had to wait)
+        since = 0; iph++; pause = 0; pend = false; said++;
         if(last){ need = true; pause = (300.f + 320.f*U())/D.speed; } }
     // once a millisecond. FREE: nothing is patched, she talks by herself. GATE: rise = a new note, gate = it is held.
     // CLOCK: rise = a pulse; its note is held for most of the time to the next one, so there is room for a word's ending
@@ -271,13 +281,17 @@ struct Babble {
         const bool free = mode == FREE;
         if(free){
             if(!wasFree){ sp.Release(); pend = false; low = 0; }          // a cable came out: let go of the note
-            if(sp.idle){ if(need && pause > 0 && since > 5) pause -= 1.f/rest; else Next(knob, false); } }
+            if(sp.idle){
+                if(!need && said >= 10 && phW[iph] && fabsf(Place(knob) - phAt) > .6f){ need = true; pause = 400.f/D.speed; }   // VOWEL always moving: she still takes a breath
+                if(need && pause > 0 && since > 5) pause -= 1.f/rest; else { if(need) said = 0; Next(knob, false); } } }
         else {
-            if(rise){ if(sp.InCoda()){ pend = true; sp.speed = 2.f; } else Next(knob, true); }                       // finish the last word's ending first, quickly
+            if(noteT < kClkGone) noteT++;
+            if(rise){ gap2 = gap1; gap1 = noteT; noteT = 0;
+                if(sp.InCoda() && Quick() >= 250.f){ pend = true; sp.speed = 2.f; } else Next(knob, true); }                       // finish the last word's ending first, quickly
             if(pend && (sp.idle || sp.i >= sp.n - 1))Next(knob, true);
             if(!gate && !pend) sp.Release();
             low = gate ? 0 : low + 1; if(low == (mode == CLOCK ? (uint32_t)kClkGone : 450u)) need = true;                      // a rest ends the phrase
-            if(gate && !pend && !plain && D.split > .3f && since == (uint32_t)(D.splitT*1000) && !need && !phW[iph]) Next(knob, true); }
+            if(gate && !pend && !plain && D.split > .3f && since == (uint32_t)(D.splitT*1000) && Quick() > D.splitT*1000 + 180.f && !need && !phW[iph]) Next(knob, true); }
         wasFree = free;
         sp.Tick(1.f);
         const float u = vlen > 0 ? fminf(1.f, since/(vlen + 80.f)) : 1; semiT = semi + (semiE - semi)*u; }

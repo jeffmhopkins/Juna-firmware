@@ -5,3 +5,14 @@ build/
 *.map
 *.UPD
 *.pem
+# test programs
+tests/host_tests
+tests/settings_sim
+tests/xcheck
+tests/psync_sim
+tests/accent_test
+tests/lines_test
+tests/lights_test
+tests/menu_test
+tests/options_test
+tests/babble_test

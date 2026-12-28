@@ -52,6 +52,17 @@ int main(void) {
     start(); int none = 0;
     for (int k = 0; k < 60; k++) { int v = 0; for (int i = 0; i < 700; i++) { ms(d / 20.f, Babble::GATE, i == 0, i < g); v += !b.sp.idle && b.sp.i >= b.sp.vowEnd - 1 && b.sp.i < b.sp.codaAt && b.sp.c.av > .3f; } none += v < 30; }
     CHECK(none == 0); }
+  // fast lines, short and long gates, and fast clocks: every note still has its vowel (the first two set the speed)
+  for (int d = 0; d <= 20; d++) for (int per = 80; per <= 500; per += 15) for (int g = 0; g <= 9; g += 3) {
+    start(); int none = 0;
+    for (int k = 0; k < 200; k++) { int v = 0; for (int i = 0; i < per; i++) { ms(d / 20.f, g ? Babble::GATE : Babble::CLOCK, i == 0, i < per * g / 10); v += !b.sp.idle && b.sp.i >= b.sp.vowEnd - 1 && b.sp.i < b.sp.codaAt && b.sp.c.av > .25f; } none += k > 1 && v < 20; }
+    if (none) printf("  dialect %.2f, %d ms a note, gate %d0%%: %d of 200 without a vowel\n", d / 20.f, per, g, none);
+    CHECK(none == 0); }
+  // VOWEL moving all the time while she talks by herself: she still pauses
+  for (int hz = 1; hz <= 20; hz++) {
+    start(); int run = 0, longest = 0, quiet = 0;
+    for (int i = 0; i < 60000; i++) { ms(.5f + .5f * sinf(i * .0006283f * hz), Babble::FREE, false, false); quiet = b.sp.idle ? quiet + 1 : 0; run = quiet > 100 ? 0 : run + 1; if (run > longest) longest = run; }
+    CHECK(longest < 8000); }
   // the knob turned in the middle of a phrase: the new dialect's sounds within a word (a rolled R is only in Rolling)
   for (int k = 0; k < 200; k++) { start(); b.rng = 77 + k; int n = 0; for (int i = 0; i < 1500 + 40 * k; i++) ms(1, Babble::GATE, i % 300 == 0, i % 300 < 200);
     for (int i = 0; i < 3000 && b.phAt != Babble::Place(.667f); i++) { ms(.667f, Babble::GATE, i % 300 == 0, i % 300 < 200); n += i % 300 == 0; } CHECK(n <= 8); }
@@ -61,8 +72,8 @@ int main(void) {
       for (int i = 0; i < T; i++) { ms(d / 20.f, Babble::CLOCK, i % P[p] == 0, false); if (b.clkT == 0) syl++; coda += b.sp.InCoda(); }
       const int want = T / P[p] < T / 80 ? T / P[p] : T / 80; CHECK(syl <= want + 1 && syl >= want * 3 / 4);
       if (P[p] >= 250) CHECK(coda > 0);
-
-      for (int i = 0; i < 4600; i++) ms(d / 20.f, Babble::CLOCK, false, false); CHECK(b.sp.idle && loud() == 0); } }
+      for (int i = 0; i < 4600; i++) ms(d / 20.f, Babble::CLOCK, false, false);
+      CHECK(b.sp.idle && loud() == 0); } }
   // cables: from any state to any other she carries on
   start(); srand(4);
   for (int k = 0; k < 4000; k++) {
