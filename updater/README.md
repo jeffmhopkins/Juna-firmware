@@ -8,7 +8,7 @@ A Windows program that backs up, updates and restores a Yuna module over USB-C. 
    carry data.
 2. Start `JunaUpdater.exe`. Windows does not know this program, so it may say "Windows protected your PC": choose **More info**,
    then **Run anyway**. If Smart App Control blocks it, there is no such choice; use the
-   [manual steps](https://github.com/jeffmhopkins/juna-firmware/blob/main/juna/flash-and-restore.md) (there once pull request 1 is merged).
+   [manual steps](https://github.com/jeffmhopkins/Juna-firmware/blob/main/juna/flash-and-restore.md).
 3. Click **Update**. The first time, Windows asks for permission to set up its own USB driver: choose **Yes**. If another program had set up a driver for this chip (DfuSe, Zadig), this replaces it if needed.
 
 She normally switches to update mode by herself. If she does not, the program says when to hold the BOOT button on her back.
@@ -33,16 +33,16 @@ the new firmware. `Documents\Juna\updater-log.txt` says what the program did.
 Licenses of the program and of the firmware inside it: `LICENSES.txt`.
 
 ## Build and test
-`./build.sh` makes `JunaUpdater.exe` on Linux. `firmware/` holds what it installs: `juna.bin` (pull request 1),
-`juna-babble.bin` (pull request 2) and the maker's source compiled unchanged.
+`./build.sh` makes `JunaUpdater.exe` on Linux. `firmware/` holds what it installs: `juna.bin` (Juna without Babble),
+`juna-babble.bin` (the same file as `juna/juna.bin`) and the maker's source compiled unchanged.
 
 - `test/run.sh`: the engine against a strict model of the chip's loader, with interruptions and bad reads and writes; settings
-  against the firmware's own `settings.c`. It needs a checkout with the SHH menu: `FW=<folder> test/run.sh`.
+  against the firmware's own `settings.c`.
 - `test/e2e.py`: the program itself on Windows, clicked through, against `test/fake_yuna.py`, a simulated Yuna on a USB port in
   software. GitHub runs it after every change here.
 
 The window is drawn by the program itself (`src/Art.cs`), and `src/Explained.cs` has the words and pictures for the settings.
-The screens in `art/` come from the real `juna.bin` in the simulator (`juna/simulator`, pull request 1). Her face is on her card
+The screens in `art/` come from the real `juna.bin` in the simulator (`juna/simulator`). Her face is on her card
 and not in this program, so the two face modes show a simple drawing instead.
 
 Neither replaces a real module: the chip's own loader and its timing have not been tested.

@@ -1,8 +1,8 @@
 #!/bin/sh
 # The updater's engine against a model of the chip's loader, and its settings against the firmware's own settings.c.
-# Needs mono (mcs) and gcc. FW: a checkout of the firmware with the SHH menu (default: this repository).
+# Needs mono (mcs) and gcc. FW: another checkout of the firmware, if not this repository.
 set -e
-cd "$(dirname "$0")"; FW=${FW:-../..}; mkdir -p ../build
+cd "$(dirname "$0")"; FW=${FW:-../..}; mkdir -p ../build/work
 sed 's/(uint32_t)&r)/(uintptr_t)\&r)/' $FW/src/settings.c > ../build/settings.c
 gcc -O1 -g -fsanitize=address,undefined -I$FW/tests/mock -I$FW/src -Wno-int-to-pointer-cast settings_check.c ../build/settings.c $FW/src/ytext.c $FW/src/fontaa.c $FW/src/font8x16.c -lm -o ../build/settings_check
 cd ..
