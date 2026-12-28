@@ -1,5 +1,9 @@
 # Yuna firmware
 
+> **This fork is Juna**, an unofficial build of Yuna 1.0.0 with a String lights screen and a menu on the SHH button.
+> It is not made or supported by Living Music Machines. Firmware file and install steps: [`juna/`](juna/README.md).
+> The original is [wjuseck/yuna-firmware](https://github.com/wjuseck/yuna-firmware).
+
 Firmware for **Yuna**, a 12HP Eurorack voice module with a face, by Living Music Machines.
 Manual: https://livingmusicmachines.com/manuals/yuna
 

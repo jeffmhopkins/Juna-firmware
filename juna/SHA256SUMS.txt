@@ -1,0 +1,2 @@
+9ba0a1ae9e4dc8f5904386d2d743b1cc7b07b1313c958f57353a5985abfcb6f8  juna.bin
+f0b704f1d1955cfdbbfe633fb91a4c5c791b06b8ca67a0f292908fb172a54d3a  yuna-1.0.0-rebuilt-from-source.bin
