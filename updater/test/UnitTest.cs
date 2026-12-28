@@ -178,7 +178,10 @@ static class UnitTest
         Fresh(); Marker.Set("TEST", Marker.Unreadable); c = new Chip(); c.Put(yuna); u = new TestUi { Answer = false }; Make(c, u).Update(juna, "Juna"); Is(u.Asked == 1 && Directory.GetFiles(Backups.Folder).Length == 1 && Image.StartsWith(c.Flash, juna), "stale note");
         // the first sector left as stable rubbish: asks, then repairs; the firmware's own start word intact but the rest hurt: never a normal backup
         Fresh(); Marker.Set("TEST", ""); c = new Chip(); c.Put(new byte[0x20000]); u = new TestUi(); Make(c, u).Update(juna, "Juna"); Is(u.Asked == 1 && Image.StartsWith(c.Flash, juna), "rubbish in sector 0");
-        Fresh(); c = new Chip(); c.Put(yuna); Make(c, new TestUi()).BackUpOnly(); Marker.Set("TEST", ""); c.Flash[0x5000] ^= 1; Make(c, new TestUi()).Update(juna, "Juna"); Is(Files() == 1 && Image.StartsWith(Backups.All()[0].Data, yuna) && Image.StartsWith(c.Flash, juna), "hurt but runnable");
+        Fresh(); c = new Chip(); c.Put(yuna); Make(c, new TestUi()).BackUpOnly(); Marker.Set("TEST", ""); c.Flash[0x5000] ^= 1;
+        r = Make(c, new TestUi()).BackUpOnly(); Is(r.Contains("Incomplete") && Files() == 1, r);
+        r = Fails(delegate { return Make(c, new TestUi { Answer = false }).Update(juna, "Juna"); }); Is(r == "cancelled" && !Image.StartsWith(c.Flash, juna), "asks before replacing it");
+        u = new TestUi(); Make(c, u).Update(juna, "Juna"); Is(u.Asked == 1, "asks once"); Is(Files() == 1 && Image.StartsWith(Backups.All()[0].Data, yuna) && Image.StartsWith(c.Flash, juna), "hurt but runnable");
         // the maker's firmware she came with stays the first choice
         Fresh(); c = new Chip(); c.Put(yuna); c.Flash[0xD0000] = 1; Make(c, new TestUi()).Update(juna, "Juna"); foreach (string f in Directory.GetFiles(Backups.Folder)) File.SetLastWriteTime(f, DateTime.Now.AddHours(-1));
         Make(c, new TestUi()).Restore(yuna, "Yuna"); Make(c, new TestUi()).Update(juna, "Juna"); Is(Files() == 3 && Backups.All()[0].Data[0xD0000] == 1, "original listed first");

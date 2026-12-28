@@ -139,7 +139,7 @@ namespace JunaUpdater
         // Connects, runs `work`, and if that stops before anything was written starts her again as she was.
         string With(bool changesFirmware, Func<Dfu, string> work)
         {
-            startable = touched = inLoader = false; serial = "";
+            startable = touched = inLoader = false; whole = true; serial = "";
             using (Dfu d = Connect(changesFirmware))
             {
                 try { return work(d); }
@@ -154,6 +154,7 @@ namespace JunaUpdater
         bool touched;                                       // erasing has begun
         bool inLoader;                                      // she is in update mode, with a blank screen
         string serial = "";
+        bool whole = true;                                  // the firmware found on her is a complete backup, as far as can be told
         // To add to a message when the work stopped early.
         public string AfterStop { get { return inLoader && !touched ? " If her screen stays blank, unplug the USB cable and plug it in again to start her." : ""; } }
 
@@ -191,6 +192,7 @@ namespace JunaUpdater
             return With(false, delegate(Dfu d)
             {
                 if (Backup(d, false) == null) return "There is no complete firmware on Yuna to back up. Nothing was changed. If an install was interrupted, click Update to finish it.";
+                if (!whole) return "A copy is saved in " + Backups.Folder + " as an Incomplete file. An install was interrupted earlier, so the copy may not be complete, and Restore does not list it. Nothing on Yuna was changed." + Restart(d, null);
                 return "The backup is saved in " + Backups.Folder + ". Nothing on Yuna was changed." + Restart(d, null);
             });
         }
@@ -459,10 +461,11 @@ namespace JunaUpdater
             if (i.Runnable)
             {
                 // After an interrupted install even firmware that looks whole may be damaged, unless it is known.
-                bool whole = unfinished == null || Backups.All().Exists(delegate(BackupFile x) { return Image.Same(x.Data, a); })
+                whole = unfinished == null || Backups.All().Exists(delegate(BackupFile x) { return Image.Same(x.Data, a); })
                     || Array.Exists(Known, delegate(string k) { return Image.Same(a, Image.PadTo(Image.Embedded(k), a.Length)); });
                 string f = Backups.Save(a, i, whole, out existed);
                 ui.Log((existed ? "Already backed up: " : whole ? "Backup saved and checked: " : "An install was interrupted earlier, so this may not be complete. Saved for repairs only: ") + f);
+                if (installing && !whole && !ui.Ask("Check this first", "An install on Yuna was interrupted earlier. The firmware on her now looks usable, but this program does not know it and cannot tell whether it is complete. A copy was saved as\n\n" + f + "\n\nbut Restore does not list it. Install over it?", "Install", "Cancel")) throw new CancelledException();
                 return a;
             }
             if (i.Kind != ImageKind.Blank) ui.Log("This is not complete. Saved as it is, for repairs only: " + Backups.Save(a, i, false, out existed));
