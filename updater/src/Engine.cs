@@ -283,6 +283,7 @@ namespace JunaUpdater
                         if (m.Success) ui.Log("Yuna says: " + m.Groups[1].Value + " v" + m.Groups[2].Value);
                         Check();
                         port.Write('b');
+                        inLoader = true;                    // (her screen goes blank from here on)
                     }
                 }
                 catch (YunaConsole.OpenException e)
