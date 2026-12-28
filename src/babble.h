@@ -280,7 +280,7 @@ struct Babble {
         else clkT = clkP = kClkGone;
         const bool free = mode == FREE;
         if(free){
-            if(!wasFree){ sp.Release(); pend = false; low = 0; }          // a cable came out: let go of the note
+            if(!wasFree){ sp.Release(); pend = false; low = 0; noteT = kClkGone; for(uint32_t& g : gap) g = kClkGone; }   // a cable came out: let go of the note, forget the speed
             if(sp.idle){
                 if(!need && said >= 10 && phW[iph] && fabsf(Place(knob) - phAt) > .6f){ need = true; pause = 400.f/D.speed; }   // VOWEL always moving: she still takes a breath
                 if(need && pause > 0 && since > 5) pause -= 1.f/rest; else { if(need) said = 0; Next(knob, false); } } }

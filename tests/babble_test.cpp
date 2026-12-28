@@ -69,6 +69,10 @@ int main(void) {
   for (int d = 0; d <= 20; d++) { start(2); float sum[2] = {0, 0}; int num[2] = {0, 0};
     for (int k = 0; k < 400; k++) { float top = 0; for (int i = 0; i < 500; i++) { ms(d / 20.f, Babble::GATE, i == 0, i < 400); if (i < 200) top = fmaxf(top, b.sp.c.av); } sum[b.plain] += top; num[b.plain]++; }
     CHECK(num[0] > 40 && num[1] > 40 && sum[1] / num[1] > .85f * sum[0] / num[0]); }
+  // a cable pulled right after a note and put back later: the speed is measured afresh
+  start(); for (int i = 0; i < 1000; i++) ms(.5f, Babble::GATE, i % 100 == 0, i % 100 < 50);
+  for (int i = 0; i < 5000; i++) ms(.5f, Babble::FREE, false, false);
+  ms(.5f, Babble::GATE, true, true); CHECK(b.Quick() >= Babble::kClkGone);
   // VOWEL moving all the time while she talks by herself: she still pauses
   for (int hz = 1; hz <= 20; hz++) {
     start(); int run = 0, longest = 0, quiet = 0;
