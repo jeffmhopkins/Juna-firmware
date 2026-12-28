@@ -12,8 +12,11 @@ YT = $(SRC)/ytext.c $(SRC)/fontaa.c $(SRC)/font8x16.c
 TK = build/testkey
 FW = ../build/yuna_voice.bin
 
-all: host_tests settings_sim xcheck psync_sim accent_test lines_test
+all: host_tests settings_sim xcheck psync_sim accent_test lines_test lights_test menu_test options_test
 	./lines_test
+	./lights_test
+	./menu_test
+	./options_test
 	./psync_sim > build/psync_sim.log; tail -1 build/psync_sim.log
 	./accent_test
 	./host_tests
@@ -41,6 +44,18 @@ accent_test: accent_test.c build/accent.c
 # line numbering: src/lines.c compiled as is; every mix of bad and missing LINE files
 lines_test: lines_test.c $(SRC)/lines.c $(SRC)/lines.h $(SRC)/ypack.c $(SRC)/ybus.c $(YT)
 	$(CC) $(CFLAGS) -Wno-unused-variable lines_test.c $(SRC)/lines.c $(SRC)/ypack.c $(SRC)/ybus.c $(YT) -lm -o $@
+# String lights: src/lights.c compiled as is, checked against the chord table copied out of voice.cpp
+build/chords.h: $(SRC)/voice.cpp | build ; sed -n '/^static const float kChord\[12\]\[3\] = {/,/^};/p;/^static const char\* const kChordName\[12\]/p' $< > $@
+lights_test: lights_test.c $(SRC)/lights.c $(SRC)/lights.h build/chords.h
+	$(CC) $(CFLAGS) lights_test.c $(SRC)/lights.c -lm -o $@
+# the SHH button and menu: src/menu.c compiled as is
+menu_test: menu_test.c $(SRC)/menu.c $(SRC)/menu.h $(YT)
+	$(CC) $(CFLAGS) menu_test.c $(SRC)/menu.c $(YT) -lm -o $@
+# what the menu offers: src/options.c with stand-ins for the voice and the settings log; the numbers come out of app.h
+build/options/app.h: $(SRC)/app.h ; mkdir -p build/options && (sed -n '/^#define JACK_/p;/^#define SET_NPREFS/p;/^enum { SCR_YUNA/p;/^enum { OPT_NONE/p' $<; echo '#include "options_stub.h"') > $@
+build/options/options.c: $(SRC)/options.c build/options/app.h ; (cat $<; echo "void options_forget(void) { memset(s_choice, 0, sizeof s_choice); }") > $@
+options_test: options_test.c options_stub.h build/options/options.c $(SRC)/menu.c $(YT)
+	$(CC) $(CFLAGS) -I. options_test.c build/options/options.c $(SRC)/menu.c $(YT) -lm -o $@
 build: ; mkdir -p build
-clean: ; rm -rf host_tests settings_sim xcheck psync_sim accent_test lines_test fuzz build
+clean: ; rm -rf host_tests settings_sim xcheck psync_sim accent_test lines_test lights_test menu_test options_test fuzz build
 .PHONY: all clean

@@ -1,11 +1,12 @@
 // Screen modes and everything drawn over or instead of her face: subtitles, knob labels, notices, the settings
-// display, the scope, the power-on mode menu, and the status page.
+// display, the scope, the power-on mode menu, the SHH menu, and the status page.
 #include "app.h"
+#include "lights.h"
 
-const char* const kScrName[SCR_N] = {"Yuna", "Yuna + subtitles", "Display", "Scope", "Screen off"};
-const char* const kScrKey[SCR_N]  = {"yuna", "subs", "display", "scope", "off"};
-uint8_t scr_mode = SCR_YUNA;          // saved in flash; hold SHH at power-on to change it. The voice is the same in every
-                                      // mode; in Display, Scope and Off she only sings (no spoken lines).
+const char* const kScrName[SCR_N] = {"Juna", "Juna + subtitles", "Display", "Scope", "Screen off", "String lights"};
+const char* const kScrKey[SCR_N]  = {"yuna", "subs", "display", "scope", "off", "lights"};
+uint8_t scr_mode = SCR_YUNA;          // saved in flash; hold SHH at power-on to change it, or use the menu. The voice is the same in every
+                                      // mode; in Display, Scope, Off and String lights she only sings (no spoken lines).
 bool card_checked = false;            // the card has been looked at once (before that, no "no card" fallback)
 
 // Card notice: when a LINE file is on the card but unusable, a short line at the top of her face for the first NOTE_MS
@@ -31,11 +32,11 @@ static yt_field_t f_voice, f_chord, f_vowel, f_pitch, f_glide, f_vib;
 static int note_cur = -1;
 static uint32_t val_t = 0;
 
-static void glide_text(char* b) {
+void glide_text(char* b) {
   const float ms = glide_ms_from_x(glide_x);
   if (ms <= 0.f) strcpy(b, "OFF"); else sprintf(b, "%.0f ms", ms);
 }
-static void vib_text(char* b) {
+void vib_text(char* b) {
   const float c = vib_cents_from_x(vib_x);
   if (c <= 0.f) strcpy(b, "OFF"); else sprintf(b, "%.0f cents", c);
 }
@@ -174,6 +175,24 @@ void scope_step(uint32_t now) {
   if (lcd_frame_dma(vb[scope_buf])) scope_t = now;
 }
 
+// ── String lights: birds on wires, live from the voice (lights.c draws it). The still background lives in vb[2], which
+//    only the face player writes otherwise, so it is drawn again whenever the mode may have changed. ──
+static uint32_t lights_t = 0;
+static bool lights_bg_ok = false;
+static int lights_buf = 0;
+void lights_step(uint32_t now) {
+  if (lcd_dma_busy() || now - lights_t < 33) return;           // ~30 fps
+  if (!lights_bg_ok) { li_reset(); li_background(vb[2]); lights_bg_ok = true; }
+  voice_status_t v; voice_get_status(&v);
+  const li_input_t in = {v.pitch_hz, v.chord_name, li_vowel_from_knob(g_knob[3], (st.jacks & JACK_VOWEL_CV) != 0), v.level, v.onsets};
+  li_step(&in, now - lights_t);
+  lights_t = now;
+  lights_buf ^= 1;
+  li_draw(vb[lights_buf], vb[2], usb_poll);                    // usb_poll: the knobs and USB stay live while it draws
+  SCB_CleanDCache_by_Addr((uint32_t*)vb[lights_buf], 115200);
+  lcd_frame_dma(vb[lights_buf]);
+}
+
 // ── Knob labels (Yuna + subtitles): a hand turn on HARM / PITCH / VOICE / VOWEL shows its value at the top for
 //    1.5 s. A channel with its CV jack patched never pops a label: knob and CV are summed in hardware, so a moving
 //    CV would look like a hand. Glide edit shows GLIDE for as long as it lasts. ──
@@ -267,24 +286,44 @@ bool overlay_draw(uint8_t* fb, uint32_t now) {
   return drew;
 }
 
-// ── Power-on screen: the mode being chosen, and the list (the chosen one marked with ">", not by colour) ──
+// ── Power-on screen: the mode being chosen, and the list ──
 void splash_show(uint8_t m, bool holding) {
   uint8_t* fb = vb[0];
   while (lcd_dma_busy()) {}
-  yt_fill(fb, YT_BLACK);
-  yt_aa(fb, (YT_W - yt_aa_w("SCREEN", YT_AA12)) / 2, 8, YT_AA12, YT_GREY, "SCREEN", 256);
-  char rows[3][YT_MAXCOLS + 1];
-  const int n = yt_wrap(kScrName[m], 14, rows, 3);
-  for (int r = 0; r < n && r < 2; r++) yt_aa(fb, (YT_W - yt_aa_w(rows[r], YT_AA16)) / 2, 34 + r * 34, YT_AA16, YT_WHITE, rows[r], 256);
-  for (int i = 0; i < SCR_N; i++) {
-    char b[32]; sprintf(b, "%s %s", i == m ? ">" : " ", kScrName[i]);
-    yt_aa(fb, 18, 98 + i * 21, YT_AA12, i == m ? YT_WHITE : YT_GREY, b, 256);
-  }
-  const char* hint = holding ? "let go of SHH" : "hold SHH at boot";
-  yt_aa(fb, (YT_W - yt_aa_w(hint, YT_AA12)) / 2, 214, YT_AA12, YT_GREY, hint, 256);
+  menu_page(fb, "SCREEN", kScrName[m], kScrName, SCR_N, m);
+  menu_hint(fb, 214, holding ? "let go of SHH" : "hold SHH at boot");
   SCB_CleanDCache_by_Addr((uint32_t*)fb, 115200);
   HAL_GPIO_WritePin(LCD_BL_PORT, LCD_BL_PIN, GPIO_PIN_SET);
   lcd_frame_dma(fb);
+}
+
+// ── The SHH menu while she runs (menu.c). Over the face it is drawn onto the video's own frames; every other mode
+//    pauses for it. In Screen off the backlight comes on once the first page is on the glass, and goes off again after. ──
+static bool menu_was = false, menu_sent = false;
+static uint32_t menu_t0 = 0;
+void menu_frame(uint32_t now) {
+  if (lcd_dma_busy()) return;
+  if (menu_sent) HAL_GPIO_WritePin(LCD_BL_PORT, LCD_BL_PIN, GPIO_PIN_SET);
+  if (menu_sent && now - menu_t0 < 50) return;
+  menu_show(vb[0]);
+  SCB_CleanDCache_by_Addr((uint32_t*)vb[0], 115200);
+  if (lcd_frame_dma(vb[0])) { menu_sent = true; menu_t0 = now; }
+}
+void menu_step(void) {
+  if (menu.open && msc_owner() != MSC_YUNA) { menu_close(&menu); glide_mode = false; }   // a computer takes the card
+  if (menu.open != menu_was) {
+    menu_was = menu.open; menu_sent = false;
+    if (!menu.open) {
+      if (scr_mode == SCR_OFF) HAL_GPIO_WritePin(LCD_BL_PORT, LCD_BL_PIN, GPIO_PIN_RESET);
+      disp_dirty = lcd_dirty_mode = true; lab_ch = -1;           // whatever was there before is drawn again
+      if (!video_on) { while (lcd_dma_busy()) {} yt_fill(vb[0], YT_BLACK); }   // (or the scope's trails would start from the menu)
+      options_save();
+    }
+  }
+  if (menu_screen >= 0) {
+    const uint8_t m = (uint8_t)menu_screen; menu_screen = -1;
+    if (m != scr_mode) { scr_mode = m; settings_save_screen(m); screen_apply(); }
+  }
 }
 
 // Start or stop whatever the mode (and the card) calls for.
@@ -294,7 +333,7 @@ void screen_apply(void) {
   while (lcd_dma_busy()) {}
   HAL_GPIO_WritePin(LCD_BL_PORT, LCD_BL_PIN, scr_mode == SCR_OFF ? GPIO_PIN_RESET : GPIO_PIN_SET);
   if (want_video && !video_on) video_start();
-  disp_dirty = true; lcd_dirty_mode = true; lab_ch = -1; sub_line = -1;
+  disp_dirty = true; lights_bg_ok = false; lcd_dirty_mode = true; lab_ch = -1; sub_line = -1;
 }
 
 #define LM 2   // status text starts 2 columns (16 px) in from the left
@@ -304,7 +343,7 @@ void draw(void) {
   char nb[8];
   const uint16_t bg = C_BLACK;
   lcd_fill(bg);
-  lcd_printf(LM, 0, C_PURPLE, bg, "YUNA  v%s", g_ver);
+  lcd_printf(LM, 0, C_PURPLE, bg, "JUNA  v%s", g_ver);
   lcd_printf(LM, 1, C_GREY, bg, "rev 4.x  %s%s", g_clock_on_hsi ? "HSI! " : "", rack_power_missing() ? "NO RACK POWER" : "");
   const bool sing = st.chatperf && !shushed;
   lcd_printf(LM, 3, sing ? C_GREEN : C_YELLOW, bg, "%s%s  %s", st.chatperf ? "PERF" : "CHAT", shushed ? " +SHH" : "",

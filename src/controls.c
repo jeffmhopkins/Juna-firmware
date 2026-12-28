@@ -1,5 +1,5 @@
 // Controls: the four knobs (each summed with its CV jack in hardware), V/OCT, GATE and CLOCK go to the voice; the SHH
-// button, and the glide / vibrato edit it opens when held; the CHAT/PERF lever decides whether she sings.
+// button and the menu it opens when held (menu.c), with its glide / vibrato edit; the CHAT/PERF lever decides whether she sings.
 #include "app.h"
 
 bool boot_hold = false;               // SHH was held at power-on: the button is ignored until it is released
@@ -7,16 +7,16 @@ float g_knob[5];                      // knob + CV readings 0..1, for the knob l
 
 // ── controls: ADC + jacks -> voice. Called from the main loop AND from inside lcd_flush (via usb_poll),
 //    so a screen redraw never freezes the knobs. ──
-// glide mode: hold SHH 2 s (light blinks) -> PITCH sets the glide; tap SHH (or 10 s untouched) to leave.
+// glide mode = the menu is open: hold SHH 2 s (light blinks) -> PITCH sets the glide, or tap through its steps.
 //   PITCH is frozen while in glide mode and after it, until the knob is turned back past its old spot (pickup).
-#define GLIDE_HOLD_MS     2000u
-#define GLIDE_TIMEOUT_MS 10000u
+//   A knob with its CV jack patched stays live instead: knob and CV are summed, so it cannot be used to edit.
+//   A cable going in or out moves the reading like a hand would: the edit ignores it, and starts again from there.
+menu_t menu;
 #define GLIDE_MOVE        0.02f     // knob must move this far from where it was before glide follows it
 bool  glide_mode = false;
 static bool  glide_moved = false;
 float glide_x = 0.5f;        // 0..1 knob scale; noon = default 60 ms
 static float glide_ref = 0.f;       // PITCH reading when glide mode started
-static uint32_t glide_touch_t = 0;
 bool  pitch_hold = false;    // PITCH frozen (glide mode, then pickup)
 static float pitch_held = 0.f;
 static float pitch_raw = 0.f;       // last mapped PITCH reading (0..1)
@@ -30,6 +30,17 @@ static float voice_held = 0.f;
 static float voice_raw = 0.f;
 int   edit_last = 0;         // 0 = glide, 1 = vibrato: what the light and the screen show
 float vib_cents_from_x(float x) { return x < 0.04f ? 0.f : 48.f * x * x; }   // 0 -> off, noon 12, full 48 cents
+
+void glide_set(float x) { glide_x = x; edit_last = 0; voice_set_glide(glide_ms_from_x(x)); }
+void vibrato_set(float x) { vib_x = x; edit_last = 1; voice_set_vibrato(vib_cents_from_x(x)); }
+// a tap in the menu: the next step (both go with the square of x), and the knob is out until it moves again
+static float next_step(float x) {
+  static const float step[5] = {.25f, .3536f, .5f, .7071f, 1.f};   // 1/16, 1/8, 1/4 (the default), 1/2, all of the range
+  for (int i = 0; i < 5; i++) if (step[i] > x + .005f) return step[i];
+  return 0.f;
+}
+void glide_step(void) { glide_set(next_step(glide_x)); glide_moved = false; glide_ref = pitch_raw; }
+void vib_step(void) { vibrato_set(next_step(vib_x)); vib_moved = false; vib_ref = voice_raw; }
 
 #define KNOB_LO 0.02f
 #define KNOB_HI 0.98f
@@ -53,6 +64,31 @@ static void rack_power_track(uint32_t now) {
 }
 bool rack_power_missing(void) { return nopwr; }
 
+#define CABLE_MS 100u                 // a reading has settled this long after its cable went in or out
+typedef struct {
+  uint32_t bit; float* x; void (*set)(float);     // the CV jack; the setting its knob edits
+  bool* hold; float* held; bool* moved; float* ref;
+  bool was, settling; uint32_t t;
+  float x_new, x_old; uint32_t x_t;               // the setting now to 100 ms ago, and 100 to 200 ms ago
+} cable_t;
+static cable_t cab_pitch = {JACK_PITCH_CV, &glide_x, glide_set, &pitch_hold, &pitch_held, &glide_moved, &glide_ref};
+static cable_t cab_voice = {JACK_VOICE_CV, &vib_x, vibrato_set, &voice_hold, &voice_held, &vib_moved, &vib_ref};
+static void cable_track(cable_t* c, float k, uint32_t now) {
+  const bool in = (st.jacks & c->bit) != 0;
+  if (in != c->was) {
+    // the plug's tip can touch before the jack's switch opens: what the reading did to the setting until now is undone
+    if (glide_mode && *c->moved && *c->x != c->x_old) c->set(c->x_old);
+    c->was = in; c->t = now; c->settling = true;
+    if (in) *c->hold = false;                                    // in: the CV is live at once
+  }
+  if (now - c->x_t >= CABLE_MS) { c->x_t = now; c->x_old = c->x_new; c->x_new = *c->x; }
+  if (!c->settling) return;
+  *c->moved = false; *c->ref = k; c->x_old = c->x_new = *c->x;
+  if (now - c->t < CABLE_MS) return;
+  c->settling = false;
+  if (glide_mode && !in && !*c->hold) { *c->hold = true; *c->held = k; }   // out: the knob edits again
+}
+
 static uint32_t t_ctl;
 void controls_poll(void) {
   uint32_t now = HAL_GetTick();
@@ -75,9 +111,12 @@ void controls_poll(void) {
   for (int i = 0; i < 5; i++) g_knob[i] = k[i];
   const float prev_raw = pitch_raw;
   pitch_raw = k[1];
+  cable_track(&cab_pitch, k[1], now);
   if (glide_mode) {
-    if (!glide_moved && fabsf(k[1] - glide_ref) > GLIDE_MOVE) glide_moved = true;
-    if (glide_moved && fabsf(k[1] - glide_x) > 0.004f) { glide_x = k[1]; glide_touch_t = now; edit_last = 0; voice_set_glide(glide_ms_from_x(glide_x)); }
+    if (!(st.jacks & JACK_PITCH_CV)) {
+      if (!glide_moved && fabsf(k[1] - glide_ref) > GLIDE_MOVE) glide_moved = true;
+      if (glide_moved && fabsf(k[1] - glide_x) > 0.004f) { glide_set(k[1]); menu_point(&menu, option_row(OPT_GLIDE), now); }
+    }
   } else if (pitch_hold) {
     if (fabsf(k[1] - pitch_held) < 0.015f ||                        // knob is back at the frozen pitch,
         (prev_raw - pitch_held) * (k[1] - pitch_held) < 0.f)         // or swept past it between two reads
@@ -86,10 +125,11 @@ void controls_poll(void) {
   if (pitch_hold) k[1] = pitch_held;
   const float prev_vraw = voice_raw;   // VOICE sets vibrato in the same mode
   voice_raw = k[2];
+  cable_track(&cab_voice, k[2], now);
   if (glide_mode) {
     if (!(st.jacks & JACK_VOICE_CV)) {
       if (!vib_moved && fabsf(k[2] - vib_ref) > GLIDE_MOVE) vib_moved = true;
-      if (vib_moved && fabsf(k[2] - vib_x) > 0.004f) { vib_x = k[2]; glide_touch_t = now; edit_last = 1; voice_set_vibrato(vib_cents_from_x(vib_x)); }
+      if (vib_moved && fabsf(k[2] - vib_x) > 0.004f) { vibrato_set(k[2]); menu_point(&menu, option_row(OPT_VIB), now); }
     }
   } else if (voice_hold) {
     if (fabsf(k[2] - voice_held) < 0.015f || (prev_vraw - voice_held) * (k[2] - voice_held) < 0.f) voice_hold = false;
@@ -101,35 +141,29 @@ void usb_poll(void) { tud_task(); controls_poll(); }
 
 // ── panel state ──
 bool shushed = false;                      // SHH latch: comes up OFF
-bool shh_last = false;
-static uint32_t shh_t = 0;
 bool lcd_dirty_mode = true;
+int menu_screen = -1;                      // a screen mode chosen in the menu, waiting for the main loop
 
 void panel_logic(void) {
-  // SHH: a tap toggles the latch on RELEASE. Held 2 s -> glide mode (no toggle). A press while in glide
-  // mode only leaves glide mode. With PITCH CV patched a long hold is just a tap.
-  static uint32_t down_t = 0;
-  static bool consumed = false;                   // this press must not toggle SHH when released
-  uint32_t now = HAL_GetTick();
-  if (boot_hold) { shh_last = st.shh; shh_t = now; consumed = true; }   // the power-on hold picks the screen mode
-  else if (st.shh != shh_last && now - shh_t > 30) {
-    shh_t = now; shh_last = st.shh;
-    if (st.shh) {                                  // press
-      down_t = now; consumed = false;
-      if (glide_mode) { glide_mode = false; consumed = true; }   // pitch stays held until pickup
-    } else {                                       // release
-      if (!consumed) { shushed = !shushed; lcd_dirty_mode = true; }
-      consumed = false;
-    }
+  // SHH: a tap toggles the latch on RELEASE. Held 2 s -> the menu (no toggle), where taps and holds work the menu only.
+  const uint32_t now = HAL_GetTick();
+  const bool was_down = menu.down;
+  menu_ev_t e = ME_NONE;
+  if (boot_hold) menu_swallow(&menu, st.shh, now);               // the power-on hold picks the screen mode
+  else e = menu_button(&menu, &menu_def, st.shh, now, msc_owner() == MSC_YUNA, scr_mode);
+  if (menu.open && menu.down && !was_down) {                     // a press: the knobs are out until one is really turned again
+    glide_moved = vib_moved = false; glide_ref = pitch_raw; vib_ref = voice_raw;
   }
-  if (st.shh && !consumed && !glide_mode && now - down_t >= GLIDE_HOLD_MS && !(st.jacks & JACK_PITCH_CV)) {
-    glide_mode = true; glide_moved = false; consumed = true;
-    glide_ref = pitch_raw; glide_touch_t = now;
-    if (!pitch_hold) { pitch_hold = true; pitch_held = pitch_raw; }
-    vib_ref = voice_raw; vib_moved = false; edit_last = 0;
+  if (e == ME_MUTE) { shushed = !shushed; lcd_dirty_mode = true; }
+  else if (e == ME_OPEN) {
+    glide_moved = vib_moved = false; edit_last = 0;
+    glide_ref = pitch_raw; vib_ref = voice_raw;
+    if (!pitch_hold && !(st.jacks & JACK_PITCH_CV)) { pitch_hold = true; pitch_held = pitch_raw; }
     if (!voice_hold && !(st.jacks & JACK_VOICE_CV)) { voice_hold = true; voice_held = voice_raw; }
   }
-  if (glide_mode && !st.shh && now - glide_touch_t > GLIDE_TIMEOUT_MS) glide_mode = false;   // forgotten: time out
+  else if (e == ME_STEP) option_step(menu.item);
+  else if (e == ME_SCREEN) menu_screen = menu.row;               // the main loop changes the screen (menu_step)
+  glide_mode = menu.open;
   bool led = shushed;
   if (glide_mode) {                                // blink: slow at none, faster with more (whichever was turned last)
     const uint32_t half = 450u - (uint32_t)(380.f * (edit_last ? vib_x : glide_x));

@@ -1,5 +1,9 @@
 # Yuna firmware
 
+> **This fork is Juna**, an unofficial build of Yuna 1.0.0 with a String lights screen and a menu on the SHH button.
+> It is not made or supported by Living Music Machines. Firmware file and install steps: [`juna/`](juna/README.md).
+> The original is [wjuseck/yuna-firmware](https://github.com/wjuseck/yuna-firmware).
+
 Firmware for **Yuna**, a 12HP Eurorack voice module with a face, by Living Music Machines.
 Manual: https://livingmusicmachines.com/manuals/yuna
 
@@ -29,7 +33,8 @@ so nothing stops you running your own firmware, and you can always go back to an
 - `src/app.h` lists the application files and what they share:
   `main.c` (power-on and main loop), `controls.c` (knobs, CV, SHH, glide and vibrato editing), `player.c` (face clips
   on the screen), `director.c` (what her face does in CHAT, SHH and PERF), `lines.c` (the spoken lines and line packs),
-  `screen.c` (screen modes, subtitles, labels, the scope), `card.c` (the microSD card, updates, USB drive mode) and
+  `screen.c` (screen modes, subtitles, labels, the scope), `lights.c` (the String lights picture),
+  `menu.c` (the SHH button and its menu), `options.c` (what the menu offers and how it is saved), `card.c` (the microSD card, updates, USB drive mode) and
   `console.c` (the USB serial console).
 - The rest of `src/` are self-contained parts with their own headers: `voice.cpp` the sung voice, `face.c` clips on the
   card, `psync.c` PERF clock sync, `yupd.c`/`update.c` signed updates with rollback, `msc.c` USB drive mode,

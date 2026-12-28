@@ -56,6 +56,7 @@ static void upd_screen(const char* l1, const char* l2, int pct) {
 }
 static int upd_last = UPD_NONE;
 void update_check(bool dry_run) {
+  if (!dry_run) options_save();                  // an update restarts her: keep what the open menu changed
   if (!face.upd_first) { upd_last = UPD_NONE; return; }
   if (video_on) video_stop();
   while (lcd_dma_busy()) {}
@@ -95,7 +96,7 @@ static void usb_screen(void) {
   uint32_t rd, wr, er; msc_counts(&rd, &wr, &er);
   yt_fill(fb, YT_BLACK);
   yt_aa(fb, (YT_W - yt_aa_w("USB DRIVE", YT_AA16)) / 2, 30, YT_AA16, YT_WHITE, "USB DRIVE", 256);
-  const char* l[4] = {"Yuna's card is on", "your computer.", "Eject the drive to", "give her card back."};
+  const char* l[4] = {"Juna's card is on", "your computer.", "Eject the drive to", "give her card back."};
   for (int i = 0; i < 4; i++) yt_aa(fb, (YT_W - yt_aa_w(l[i], YT_AA12)) / 2, 76 + i * 24, YT_AA12, YT_GREY, l[i], 256);
   char b[40]; snprintf(b, sizeof b, "in %lu MB  out %lu MB", (unsigned long)(rd / 2048u), (unsigned long)(wr / 2048u));
   yt_aa(fb, (YT_W - yt_aa_w(b, YT_AA12)) / 2, 180, YT_AA12, YT_GREY, b, 256);

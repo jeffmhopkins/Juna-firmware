@@ -156,7 +156,7 @@ void console_poll(uint32_t now) {
       case 'n': beat_now = true; out("beat requested (plays when idle in CHAT)\r\n"); break;
       case 'y': ladder_skew += 5u * 60000u; out("inactivity clock +5 min -> %lu min\r\n", idle_ms() / 60000); break;
       case 'u': msc_set_enabled(!msc_enabled()); settings_save_drive_off(!msc_enabled());
-                out("USB drive mode %s (saved)\r\n", msc_enabled() ? "on" : "off: the card stays with Yuna while USB is plugged in"); break;
+                out("USB drive mode %s (saved)\r\n", msc_enabled() ? "on" : "off: the card stays with Juna while USB is plugged in"); break;
       case 'U': if (msc_owner() != MSC_YUNA || !face.ok) { out("no card to check\r\n"); break; }
                 if (!face.upd_first) { out("no YUNA.UPD on the card\r\n"); break; }
                 update_check(true); screen_apply(); break;

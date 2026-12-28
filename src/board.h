@@ -2,7 +2,7 @@
 #pragma once
 #include "stm32h7xx_hal.h"
 
-#define YUNA_FW_NAME    "yuna_voice"
+#define YUNA_FW_NAME    "Juna (yuna_voice + String lights + menu)"   // (the serial start-up line)
 #ifndef YUNA_FW_VERSION                 // (bench test builds override it: make EXTRA_DEFS=-DYUNA_FW_VERSION=901)
 #define YUNA_FW_VERSION 1000  // major*1000 + minor*100 + patch: 1000 = 1.0.0, the first shipping release
 #endif

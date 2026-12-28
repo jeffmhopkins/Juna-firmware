@@ -19,6 +19,10 @@ void voice_set_glide(float ms);   // pitch glide time constant, ms (floored at 2
 float voice_get_glide(void);
 void voice_set_vibrato(float cents);   // vibrato depth, cents (0 = off, default 12)
 float voice_get_vibrato(void);
+void voice_set_vibrato_rate(float hz);      // vibrato speed; 0 = each voice's own (default)
+void voice_set_glide_always(bool on);       // true: glide also into notes that follow a gap in GATE (default off)
+void voice_set_tail(float mul);             // length of the fall after a gate, x the voice's own (default 1)
+void voice_set_clock_chord(bool whole);     // true: CLOCK does not arpeggiate the chord (default off)
 void voice_set_mode(bool sing);
 void voice_get_status(voice_status_t* s);
 // reel soundtrack (master clock for the face video)
