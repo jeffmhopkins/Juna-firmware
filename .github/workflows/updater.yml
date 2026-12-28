@@ -1,0 +1,13 @@
+name: updater
+on: { push: { branches: ['claude/project-thread-xojmam'] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: windows-2025
+    steps:
+      - shell: pwsh
+        run: |
+          [Environment]::OSVersion.VersionString; whoami; python --version
+          Get-Content C:\Windows\INF\winusb.inf
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" -help | Select-Object -First 3
+          (irm https://api.github.com/repos/vadimgrn/usbip-win2/releases/latest).assets | % { $_.name + ' ' + $_.browser_download_url + ' ' + $_.digest }
