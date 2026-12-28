@@ -27,8 +27,10 @@ namespace JunaUpdater
         public Dfu(IControlPipe pipe, int transferSize)
         {
             usb = pipe;
-            if (transferSize < 64) throw new UpdaterException("The chip's USB loader reports an unexpected transfer size.");
-            xfer = Math.Min(transferSize, 1024) & ~31;      // whole flash words
+            // Block numbers count in the loader's own transfer size, so that exact size must be used.
+            if (transferSize < 64 || transferSize > 4096 || transferSize % 32 != 0)
+                throw new UpdaterException("The chip's USB loader reports an unexpected transfer size (" + transferSize + "). Nothing was changed.");
+            xfer = transferSize;
         }
         public void Dispose() { usb.Dispose(); }
 

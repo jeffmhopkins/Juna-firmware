@@ -13,7 +13,16 @@ folder = os.path.join(os.path.expanduser('~'), 'Documents', 'Juna')
 bad = []
 def check(ok, what): print(('ok   ' if ok else 'FAIL ') + what, flush=True); ok or bad.append(what)
 
-y = Yuna(yuna)
+def other_driver():
+    """Leaves the loader as a program with a driver of its own would: another setup class, and not our interface."""
+    import ctypes, winreg; from ctypes import wintypes as t
+    class D(ctypes.Structure): _fields_ = [('n', t.DWORD), ('cls', ctypes.c_byte * 16), ('inst', t.DWORD), ('r', ctypes.c_void_p)]
+    s = ctypes.WinDLL('setupapi', use_last_error=True); s.SetupDiCreateDeviceInfoList.restype = ctypes.c_void_p; id_ = 'USB\\VID_0483&PID_DF11\\' + y.loader_serial
+    h = ctypes.c_void_p(s.SetupDiCreateDeviceInfoList(None, None)); d = D(); d.n = ctypes.sizeof(D); s.SetupDiOpenDeviceInfoW(h, id_, None, 0, ctypes.byref(d))
+    g = ('{36FC9E60-C465-11CF-8056-444553540000}\0').encode('utf-16le'); check(s.SetupDiSetDeviceRegistryPropertyW(h, ctypes.byref(d), 8, g, len(g)), 'test set-up: other class')
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, 'SYSTEM\\CurrentControlSet\\Enum\\' + id_ + '\\Device Parameters', 0, winreg.KEY_ALL_ACCESS) as k: winreg.DeleteValue(k, 'DeviceInterfaceGUIDs')
+
+y = Yuna(yuna); card = bytes(y.disk)
 def attacher():                                      # the cable: whenever she is there and not attached, attach her
     while True:
         if y.mode and not y.sock: subprocess.run([USBIP, 'attach', '-r', '127.0.0.1', '-b', '1-1'], capture_output=True)
@@ -77,7 +86,17 @@ root = next((f'{l}:\\' for l in 'DEFGHIJ' if os.path.exists(f'{l}:\\IDLE.BIN')),
 root = next((f'{l}:\\' for l in 'DEFGHIJ' if os.path.exists(f'{l}:\\IDLE.BIN')), None); f = open(root + 'IDLE.BIN', 'rb') if root else None
 c('backup').click(); d = w.child_window(title="Yuna's card is in use", control_type='Window'); check(wait(lambda: d.exists(), 60, 'card in use'), 'says the card is in use')
 f.close(); d.child_window(auto_id='ok').click(); finish('back up only'); check('backup is saved' in text('step'), 'back up only: ' + text('step'))
+# 7. another program's driver on the loader (another device class, no interface of ours): replaced
+y.plug(boot=True); time.sleep(6); other_driver(); c('backup').click(); finish('other driver'); check('backup is saved' in text('step'), 'replaces another driver: ' + text('step'))
+wait(lambda: y.mode == 'run', 20, 'runs again'); time.sleep(3)
 n = y.erases; y.slow = .01; c('version').select(0); c('update').click(); wait(lambda: 'Backing up' in text('step'), 90, 'backing up'); c('cancel').click(); finish('cancel')
 check('Cancelled' in text('step') and y.erases == n, 'cancel: ' + text('step')); check(wait(lambda: y.mode == 'run', 20, 'starts again'), 'starts again after cancel')
 check(not y.errors, 'the chip saw nothing wrong: ' + str(y.errors)); check(app.is_process_running(), 'still running')
+# 8. as an ordinary user, not an administrator: serial port, card and update mode are all reachable
+y.slow = 0; app.kill(); time.sleep(2); y.disk[:] = card
+time.sleep(1); y.plug(); time.sleep(4)
+subprocess.run(['runas', '/trustlevel:0x20000', os.path.join(here, 'JunaUpdater.exe')]); time.sleep(4)
+app = Application(backend='uia').connect(title='Juna Updater', timeout=30); w = app.window(title='Juna Updater', control_type='Window')
+c('version').select(0); c('update').click(); finish('ordinary user'); check('is installed and checked' in text('step') and 'reports the right version' in text('step'), 'ordinary user: ' + text('step')); print(details())
+check(b'YUNA-UPDOFF' in y.disk, 'card reachable for an ordinary user')
 print('e2e:', 'FAILED ' + str(bad) if bad else 'all passed'); app.kill(); y.unplug(); os._exit(1 if bad else 0)

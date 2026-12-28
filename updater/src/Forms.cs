@@ -25,11 +25,12 @@ namespace JunaUpdater
         }
         public static void Window(Form f, string title)
         {
+            f.SuspendLayout();                              // each window ends with ResumeLayout: then it is scaled, once, with everything in it
             f.Text = title; f.Font = F(9.5f, FontStyle.Regular); f.BackColor = Color.White; f.ForeColor = Ink;
             f.AutoScaleDimensions = new SizeF(96, 96); f.AutoScaleMode = AutoScaleMode.Dpi;
             f.FormBorderStyle = FormBorderStyle.FixedSingle; f.MaximizeBox = false; f.AutoSize = true; f.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             f.StartPosition = FormStartPosition.CenterScreen;
-            f.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            try { f.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (ArgumentException) { }     // (started from a network path)
         }
     }
 
@@ -46,7 +47,6 @@ namespace JunaUpdater
 
         public MainForm()
         {
-            SuspendLayout();
             Look.Window(this, "Juna Updater");
             var c = Look.Column();
             c.Controls.Add(Look.Text("Juna Updater", 18, FontStyle.Bold, Look.Ink));
@@ -65,8 +65,9 @@ namespace JunaUpdater
             c.Controls.Add(Look.Text("Backs up what is on Yuna first, then installs and checks the new firmware.", 9, FontStyle.Regular, Look.Soft));
 
             var row = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0, 8, 0, 12) };
+            cancel = Look.Btn("cancel", "Cancel"); cancel.Enabled = false; cancel.Margin = new Padding(0);
             settings = Look.Btn("settings", "Start-up settings..."); restore = Look.Btn("restore", "Restore..."); backup = Look.Btn("backup", "Back up only");
-            row.Controls.AddRange(new Control[] { settings, restore, backup });
+            row.Controls.AddRange(new Control[] { settings, restore, backup, cancel });
             c.Controls.Add(row);
 
             step = Look.Text("Take Yuna out of the case with the case switched off, and connect her USB-C port to this computer. Then click Update.", 10.5f, FontStyle.Regular, Look.Ink);
@@ -74,10 +75,8 @@ namespace JunaUpdater
             c.Controls.Add(step);
             bar = new ProgressBar { Name = "bar", Size = new Size(500, 12), Margin = new Padding(0, 0, 0, 8) };
             c.Controls.Add(bar);
-            log = new TextBox { Name = "log", AccessibleName = "Details", Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Size = new Size(500, 120), BackColor = Color.FromArgb(246, 247, 250), BorderStyle = BorderStyle.FixedSingle, Font = Look.F(8.5f, FontStyle.Regular), Margin = new Padding(0, 0, 0, 8) };
+            log = new TextBox { Name = "log", AccessibleName = "Details", Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Size = new Size(500, 104), BackColor = Color.FromArgb(246, 247, 250), BorderStyle = BorderStyle.FixedSingle, Font = Look.F(8.5f, FontStyle.Regular), Margin = new Padding(0, 0, 0, 8) };
             c.Controls.Add(log);
-            cancel = Look.Btn("cancel", "Cancel"); cancel.Enabled = false;
-            c.Controls.Add(cancel);
             Controls.Add(c);
             ResumeLayout(true);
             ActiveControl = update;
@@ -150,17 +149,17 @@ namespace JunaUpdater
         void Run(Func<Engine, string> work)
         {
             if (busy) return;
-            busy = true; cancelWanted = false; mayCancel = true;
+            busy = true; cancelWanted = false; mayCancel = true; shown = -2;
             foreach (Control c in new Control[] { update, restore, backup, settings, version }) c.Enabled = false;
             cancel.Enabled = true; status.Text = "Working"; log.Clear();
             var t = new Thread(delegate()
             {
-                string text; bool ok = false;
+                string text; bool ok = false; var engine = new Engine(this);
                 Native.SetThreadExecutionState(0x80000001);  // no sleep while this thread works
-                try { text = work(new Engine(this)); ok = true; }
-                catch (CancelledException) { text = "Cancelled. Nothing on Yuna was changed."; }
-                catch (UpdaterException e) { text = e.Message; }
-                catch (Exception e) { text = "Something unexpected went wrong: " + e.Message; Log(e.ToString()); }
+                try { text = work(engine); ok = true; }
+                catch (CancelledException) { text = "Cancelled. Yuna's firmware was not changed." + engine.AfterStop; }
+                catch (UpdaterException e) { text = e.Message + engine.AfterStop; }
+                catch (Exception e) { text = "Something unexpected went wrong: " + e.Message + engine.AfterStop; Log(e.ToString()); }
                 Native.SetThreadExecutionState(0x80000000);
                 Log(text);
                 Post(delegate { Finished(text, ok); });
@@ -179,8 +178,9 @@ namespace JunaUpdater
         {
             if (!busy) return;
             e.Cancel = true;
-            if (mayCancel) MessageBox.Show(this, "Click Cancel first, then close the window.", "Juna Updater");
-            else MessageBox.Show(this, "Yuna is being written to. Please wait until it is finished.", "Juna Updater", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (cancelWanted) MessageBox.Show(this, "Cancelling. This window can be closed in a moment.", "Juna Updater");
+            else if (mayCancel) MessageBox.Show(this, "Click Cancel first, then close the window.", "Juna Updater");
+            else MessageBox.Show(this, "Yuna is being updated or restarted. Please wait until it is finished.", "Juna Updater", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         // ── IUi: called from the working thread ──
@@ -224,7 +224,7 @@ namespace JunaUpdater
         {
             Look.Window(this, title); MinimizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent;
             var c = Look.Column(); c.Controls.Add(Look.Text(text, 10, FontStyle.Regular, Look.Ink));
-            c.Controls.Add(Buttons(this, yes, no)); Controls.Add(c);
+            c.Controls.Add(Buttons(this, yes, no)); Controls.Add(c); ResumeLayout(true);
         }
         public static Control Buttons(Form f, string yes, string no)
         {
@@ -255,7 +255,7 @@ namespace JunaUpdater
             int first = files.FindIndex(delegate(BackupFile f) { return f.Info.Kind == ImageKind.Maker; });
             choice[first >= 0 ? first : 0].Checked = true;
             c.Controls.Add(AskForm.Buttons(this, "Restore", "Cancel"));
-            Controls.Add(c);
+            Controls.Add(c); ResumeLayout(true);
             FormClosing += delegate(object s, FormClosingEventArgs e)
             {
                 if (DialogResult != DialogResult.OK) return;
@@ -302,7 +302,7 @@ namespace JunaUpdater
             reset.Click += delegate { screen.SelectedIndex = 5; foreach (Row r in rows) r.Box.SelectedIndex = r.Default; };
             c.Controls.Add(reset);
             c.Controls.Add(AskForm.Buttons(this, "Save to Yuna", "Cancel"));
-            Controls.Add(c);
+            Controls.Add(c); ResumeLayout(true);
             FormClosing += delegate { if (DialogResult == DialogResult.OK) Apply(); };
         }
         ComboBox Line(string label, string[] items, int at)

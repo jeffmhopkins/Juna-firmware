@@ -9,14 +9,15 @@ using JunaUpdater;
 sealed class Chip
 {
     public byte[] Flash = new byte[0x200000];
-    public int DieAfterWrites = -1, CorruptWrites = 0, FlipReadAt = -1; public bool Protected, Started, Bank2Written;
+    public int DieAfterWrites = -1, CorruptWrites = 0, FlipReadAt = -1; public bool Protected, Started, Bank2Written, FailErase;
+    public int Transfer = 1024; public int Unreadable = -1, Unstable = -1;    // flash offsets of a word broken by a power cut, until its sector is erased
     public int Erases, Writes; public List<uint> Order = new List<uint>();
     public Chip() { for (int i = 0; i < Flash.Length; i++) Flash[i] = 0xFF; }
     public void Put(byte[] d) { Array.Copy(d, 0, Flash, 0, d.Length); }
 }
 sealed class Pipe : IControlPipe
 {
-    readonly Chip c; int state = 2, status, reads; uint ptr = 0x08000000; Action pending; bool gone;
+    readonly Chip c; int state = 2, status, reads; static int noise; uint ptr = 0x08000000; Action pending; bool gone;
     public Pipe(Chip chip) { c = chip; }
     public void Dispose() { }
     void Alive() { if (gone) throw new LostException("gone"); }
@@ -27,7 +28,7 @@ sealed class Pipe : IControlPipe
         if (rq == 3)
         {
             if (state == 3) { state = 4; }                                  // download received: busy, runs now
-            else if (state == 4) { state = 5; Action p = pending; pending = null; if (p != null) p(); Alive(); }
+            else if (state == 4) { state = 5; Action p = pending; pending = null; if (p != null) p(); Alive(); if (state == 10) { b[0] = (byte)status; b[1] = 1; b[4] = 10; return 6; } }
             else if (state == 6) { c.Started = true; gone = true; b[4] = 7; b[0] = 0; return 6; }
             b[0] = (byte)status; b[1] = 1; b[2] = b[3] = 0; b[4] = (byte)state; b[5] = 0; return 6;
         }
@@ -35,8 +36,10 @@ sealed class Pipe : IControlPipe
         {
             if (state != 2 && state != 9) { Fail(15); throw new LostException("stall"); }
             if (c.Protected) { Fail(11); throw new LostException("stall"); }
-            uint a = ptr + (uint)(v - 2) * 1024 - 0x08000000;
+            uint a = ptr + (uint)(v - 2) * (uint)c.Transfer - 0x08000000;
+            if (c.Unreadable >= a && c.Unreadable < a + n) { gone = true; Alive(); }
             for (int i = 0; i < n; i++) b[i] = c.Flash[a + i];
+            if (c.Unstable >= a && c.Unstable < a + n) b[c.Unstable - (int)a] = (byte)noise++;
             if (c.FlipReadAt >= 0 && reads++ == c.FlipReadAt) b[5] ^= 1;
             state = 9; return n;
         }
@@ -60,6 +63,9 @@ sealed class Pipe : IControlPipe
             {
                 if (a % 0x20000 != 0) throw new Exception("erase address");
                 if (a >= 0x08100000) c.Bank2Written = true;
+                if (c.FailErase) { Fail(4); return; }
+                if (c.Unreadable / 0x20000 == (a - 0x08000000) / 0x20000) c.Unreadable = -1;
+                if (c.Unstable / 0x20000 == (a - 0x08000000) / 0x20000) c.Unstable = -1;
                 c.Erases++; for (uint i = 0; i < 0x20000; i++) c.Flash[a - 0x08000000 + i] = 0xFF;
             };
             else throw new Exception("command " + b[0]);
@@ -105,13 +111,13 @@ static class UnitTest
         var e = new Engine(u);
         e.Running = delegate { return new List<Found>(); };
         e.Loaders = delegate { return new List<Found> { new Found { Id = Usb.LoaderId + "TEST", Path = "x" } }; };
-        e.Open = delegate { return new Dfu(new Pipe(c), 1024) { Sleep = delegate { } }; };
+        e.Open = delegate { return new Dfu(new Pipe(c), c.Transfer) { Sleep = delegate { } }; };
         e.RestartWait = -1;
         return e;
     }
     static string Fails(Func<string> f) { try { f(); return null; } catch (CancelledException) { return "cancelled"; } catch (UpdaterException e) { return e.Message; } }
     static int Files() { return Directory.Exists(Backups.Folder) ? Directory.GetFiles(Backups.Folder, "*.bin").Length : 0; }
-    static void Fresh() { foreach (string d in new[] { Backups.Folder, Backups.Second }) if (Directory.Exists(d)) Directory.Delete(d, true); }
+    static void Fresh() { foreach (string d in new[] { Backups.Folder, Backups.Second }) if (Directory.Exists(d)) Directory.Delete(d, true); foreach (string f in Directory.GetFiles(work, "unfinished*")) File.Delete(f); }
 
     static int Main(string[] a)
     {
@@ -154,13 +160,36 @@ static class UnitTest
             c.DieAfterWrites = c.Writes + n; r = Fails(delegate { return Make(c, new TestUi()).Restore(yuna, "Yuna"); });
             c.DieAfterWrites = -1; Make(c, new TestUi()).Restore(yuna, "Yuna"); Is(Image.StartsWith(c.Flash, yuna), "restore after interruption " + n);
         }
+        // power lost in the middle of an erase or a write: a word that cannot be read, or reads differently each time
+        foreach (int at in new[] { 0, 40, 0x1F000, 0x21000, 0xA0000 })
+        {
+            Fresh(); c = new Chip { DieAfterWrites = 20 }; c.Put(yuna); Fails(delegate { return Make(c, new TestUi()).Update(juna, "Juna"); }); c.DieAfterWrites = -1;
+            c.Unreadable = at; u = new TestUi(); r = null;
+            for (int k = 0; k < 2 && r == null; k++) { string e = Fails(delegate { return r = Make(c, u).Restore(yuna, "Yuna"); }); Is(e == null || e.Contains("BOOT"), "unreadable: " + e); }
+            Is(r != null && Image.StartsWith(c.Flash, yuna) && u.Asked == 0, "unreadable word at " + at.ToString("X")); Is(Files() == 1, "original backup kept");
+            c.DieAfterWrites = c.Writes; Fails(delegate { return Make(c, new TestUi()).Update(juna, "Juna"); }); c.DieAfterWrites = -1; c.Unstable = at;
+            r = Make(c, u).Update(juna, "Juna"); Is(Image.StartsWith(c.Flash, juna), "unstable word at " + at.ToString("X"));
+            Is(Directory.GetFiles(work, "unfinished*").Length == 0, "finished");
+        }
+        // ... on another computer, without its notes: it asks, and still gets there
+        Fresh(); c = new Chip { Unreadable = 0x9000 }; u = new TestUi(); Fails(delegate { return Make(c, u).Update(juna, "Juna"); }); r = Make(c, u).Update(juna, "Juna"); Is(u.Asked == 1 && Image.StartsWith(c.Flash, juna), "unfinished, other computer");
+        // an unreadable word without an unfinished install: refused
+        Refuse("unreadable", juna, new Chip { Unreadable = 0x9000 }, yuna, new TestUi(), "gone", false);
+        // damaged firmware that is not ours: kept, and only overwritten when told to
+        var hurt = (byte[])yuna.Clone(); hurt[3] = 0x77; Fresh(); Refuse("damaged, answered no", juna, new Chip(), hurt, new TestUi { Answer = false }, "cancelled", false);
+        Is(Files() == 0 && Directory.GetFiles(Backups.Folder, "*.partial").Length == 1 && Backups.All().Count == 0, "damaged firmware is kept, not offered");
+        // other transfer sizes; an error the chip reports
+        foreach (int x in new[] { 256, 2048, 4096 }) { Fresh(); c = new Chip { Transfer = x }; c.Put(yuna); Make(c, new TestUi()).Update(juna, "Juna"); Is(Image.StartsWith(c.Flash, juna) && Image.StartsWith(Backups.All()[0].Data, yuna), "transfer size " + x); }
+        Is(Fails(delegate { return Make(new Chip { Transfer = 1000 }, new TestUi()).BackUpOnly(); }).Contains("transfer size"), "odd transfer size");
+        c = new Chip { FailErase = true }; c.Put(yuna); r = Fails(delegate { return Make(c, new TestUi()).Update(juna, "Juna"); }); Is(r.Contains("error 4") && r.Contains("BOOT"), r);
         // the write goes wrong
+        Fresh();
         c = new Chip { CorruptWrites = 1 }; c.Put(yuna); r = Make(c, new TestUi()).Update(juna, "Juna"); Is(Image.StartsWith(c.Flash, juna), "written again after a bad check");
-        c = new Chip { CorruptWrites = 9999 }; c.Put(yuna); r = Fails(delegate { return Make(c, new TestUi()).Update(juna, "Juna"); }); Is(r.Contains("three tries"), r);
+        c = new Chip { CorruptWrites = 9999 }; c.Put(yuna); r = Fails(delegate { return Make(c, new TestUi()).Update(juna, "Juna"); }); Is(r.Contains("Three tries") && !Image.Inspect(Sub(c.Flash)).Runnable, r); Fresh();
         // nothing may be written in any of these
         Refuse("unreliable reads", juna, new Chip { FlipReadAt = 900 }, yuna, new TestUi(), "differ", true);
         Refuse("read protection", juna, new Chip { Protected = true }, yuna, new TestUi(), "read-protected", false);
-        Refuse("cancelled", juna, new Chip(), yuna, new TestUi { CancelAt = 30 }, "cancelled", false);
+        Refuse("cancelled", juna, new Chip(), yuna, new TestUi { CancelAt = 30 }, "cancelled", true);
         Refuse("cancelled at the end", juna, new Chip(), yuna, new TestUi { CancelAt = 100 }, "cancelled", true);
         var other = new byte[4096]; for (int k = 0; k < other.Length; k++) other[k] = (byte)k; Refuse("another device", juna, new Chip(), other, new TestUi(), "something else", false);
         Refuse("empty, answered no", juna, new Chip(), new byte[0], new TestUi { Answer = false }, "cancelled", false);
@@ -177,7 +206,7 @@ static class UnitTest
     static byte[] Sub(byte[] f) { var r = new byte[917504]; Array.Copy(f, r, r.Length); return r; }
     static void Refuse(string what, byte[] image, Chip c, byte[] on, TestUi u, string says, bool startsAgain)
     {
-        c.Put(on); string r = Fails(delegate { return Make(c, u).Update(image, "x"); });
+        Fresh(); c.Put(on); string r = Fails(delegate { return Make(c, u).Update(image, "x"); });
         Is(r != null && r.Contains(says) && c.Writes == 0 && c.Erases == 0, what + ": " + r);
         if (startsAgain && says == "cancelled") Is(c.Started, what + ": started again");
     }

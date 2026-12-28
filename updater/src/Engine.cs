@@ -28,8 +28,14 @@ namespace JunaUpdater
 
     public static class Backups
     {
-        public static string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Juna");
+        public static string Folder = Path.Combine(Documents(), "Juna");
         public static string Second = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Juna", "backups");
+
+        static string Documents()                           // empty when Windows has lost track of the folder
+        {
+            string d = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            return d.Length > 0 ? d : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        }
 
         // Every readable backup, the maker's firmware before modified ones, newest first; a copy in the second folder is listed only if the first one is gone.
         public static List<BackupFile> All()
@@ -37,8 +43,7 @@ namespace JunaUpdater
             var r = new List<BackupFile>(); var seen = new HashSet<string>();
             foreach (string dir in new[] { Folder, Second })
             {
-                if (!Directory.Exists(dir)) continue;
-                foreach (string f in Directory.GetFiles(dir, "*.bin"))
+                foreach (string f in Files(dir, "*.bin"))
                 {
                     try
                     {
@@ -54,24 +59,47 @@ namespace JunaUpdater
             return r.OrderBy(delegate(BackupFile b) { return b.Info.Kind == ImageKind.Maker ? 0 : 1; }).ThenByDescending(delegate(BackupFile b) { return b.When; }).ToList();
         }
 
+        static string[] Files(string dir, string pattern)
+        {
+            try { return Directory.Exists(dir) ? Directory.GetFiles(dir, pattern) : new string[0]; }
+            catch (IOException) { return new string[0]; }
+            catch (UnauthorizedAccessException) { return new string[0]; }
+        }
+        static bool Holds(string f, int length, string sha)     // an old file that cannot be read (offline in OneDrive) is just not the one
+        {
+            try { return new FileInfo(f).Length == length && Image.Sha(File.ReadAllBytes(f)) == sha; }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+
         // Saves it in both folders and reads both back. A backup that is already there is kept, never overwritten.
+        // Incomplete firmware is saved under another extension, so it is never offered for restoring.
         public static string Save(byte[] flash, ImageInfo info, out bool existed)
         {
+            try { return SaveBoth(flash, info, out existed); }
+            catch (Exception e)
+            {
+                if (!(e is IOException) && !(e is UnauthorizedAccessException)) throw;
+                throw new UpdaterException("The backup could not be saved: " + e.Message + " Check that the disk is not full and that Windows Security (Controlled folder access) allows this program. Nothing on Yuna was changed.");
+            }
+        }
+        static string SaveBoth(byte[] flash, ImageInfo info, out bool existed)
+        {
+            string ext = info.Runnable ? ".bin" : ".partial";
             string name = null; existed = false;
             string sha = Image.Sha(flash);
             foreach (string dir in new[] { Folder, Second })
             {
                 Directory.CreateDirectory(dir);
                 string have = null;
-                foreach (string f in Directory.GetFiles(dir, "*.bin"))
-                    if (new FileInfo(f).Length == flash.Length && Image.Sha(File.ReadAllBytes(f)) == sha) have = f;
+                foreach (string f in Files(dir, "*" + ext)) if (Holds(f, flash.Length, sha)) have = f;
                 if (dir == Folder) existed = have != null;
                 if (have == null)
                 {
-                    string kind = info.Kind == ImageKind.Maker ? "Yuna " + info.Version + " backup" : "Juna backup";
+                    string kind = info.Kind == ImageKind.Maker ? "Yuna " + info.Version + " backup" : info.Runnable ? "Juna backup" : "Incomplete";
                     string stem = name != null ? Path.GetFileNameWithoutExtension(name) : kind + " " + DateTime.Now.ToString("yyyy-MM-dd HHmm");
-                    have = Path.Combine(dir, stem + ".bin");
-                    for (int n = 2; File.Exists(have); n++) have = Path.Combine(dir, stem + " (" + n + ").bin");
+                    have = Path.Combine(dir, stem + ext);
+                    for (int n = 2; File.Exists(have); n++) have = Path.Combine(dir, stem + " (" + n + ")" + ext);
                     using (var s = new FileStream(have, FileMode.CreateNew, FileAccess.Write)) { s.Write(flash, 0, flash.Length); s.Flush(true); }
                     if (Image.Sha(File.ReadAllBytes(have)) != sha) throw new UpdaterException("The backup file could not be saved correctly: " + have);
                 }
@@ -79,6 +107,21 @@ namespace JunaUpdater
             }
             return name;
         }
+    }
+
+    // Remembers, by the chip's serial number, that an install was begun and not finished. Only ever set once a backup is safe
+    // or the person has said that this is Yuna.
+    public static class Marker
+    {
+        public const string Unreadable = "unreadable";      // the last attempt could not even read the chip
+        static string File_(string serial) { return Path.Combine(Path.GetDirectoryName(Backups.Second), "unfinished-" + Regex.Replace(serial, "[^A-Za-z0-9]", "") + ".txt"); }
+        public static string Get(string serial) { try { string f = File_(serial); return File.Exists(f) ? File.ReadAllText(f) : null; } catch (IOException) { return null; } catch (UnauthorizedAccessException) { return null; } }
+        public static void Set(string serial, string text)
+        {
+            try { Directory.CreateDirectory(Path.GetDirectoryName(File_(serial))); File.WriteAllText(File_(serial), text); }
+            catch (Exception e) { if (e is IOException || e is UnauthorizedAccessException) throw new UpdaterException("This computer does not let the program save its files: " + e.Message + " Nothing on Yuna was changed."); throw; }
+        }
+        public static void Clear(string serial) { try { File.Delete(File_(serial)); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
 
     public sealed class Engine
@@ -94,18 +137,23 @@ namespace JunaUpdater
         // Connects, runs `work`, and if that stops before anything was written starts her again as she was.
         string With(bool changesFirmware, Func<Dfu, string> work)
         {
-            startable = false;
+            startable = touched = inLoader = false; serial = "";
             using (Dfu d = Connect(changesFirmware))
             {
                 try { return work(d); }
                 catch (Exception)
                 {
-                    if (startable) try { d.Leave(); } catch (UpdaterException) { }
+                    if (startable && !touched) try { d.Leave(); } catch (UpdaterException) { }
                     throw;
                 }
             }
         }
-        bool startable;                                     // complete firmware seen, nothing written yet
+        bool startable;                                     // her own firmware can be started again
+        bool touched;                                       // erasing has begun
+        bool inLoader;                                      // she is in update mode, with a blank screen
+        string serial = "";
+        // To add to a message when the work stopped early.
+        public string AfterStop { get { return inLoader && !touched ? " If her screen stays blank, unplug the USB cable and plug it in again to start her." : ""; } }
 
         // ── the buttons ──
         public string Update(byte[] image, string name)
@@ -114,11 +162,11 @@ namespace JunaUpdater
             if (no != null) throw new UpdaterException(no);
             return With(true, delegate(Dfu d)
             {
-                byte[] now = Backup(d);
-                if (Image.StartsWith(now, image) && Image.AllFF(now, image.Length, RoundUp(image.Length, Flash.Sector) - image.Length))
+                byte[] now = Backup(d, true);
+                if (now != null && Image.StartsWith(now, image) && Image.AllFF(now, image.Length, RoundUp(image.Length, Flash.Sector) - image.Length))
                 {
-                    Restart(d, null);
-                    return name + " is already installed. Nothing was changed.";
+                    Marker.Clear(serial);
+                    return name + " is already installed. Nothing was changed." + Restart(d, null);
                 }
                 Install(d, image, RoundUp(image.Length, Flash.Sector) / Flash.Sector);
                 return name + " is installed and checked." + Restart(d, image);
@@ -130,8 +178,8 @@ namespace JunaUpdater
             if (no != null) throw new UpdaterException(no);
             return With(true, delegate(Dfu d)
             {
-                byte[] now = Backup(d);
-                if (Image.Same(now, Image.PadTo(image, Flash.AppSize))) { Restart(d, null); return name + " is already on Yuna. Nothing was changed."; }
+                byte[] now = Backup(d, true);
+                if (now != null && Image.Same(now, Image.PadTo(image, Flash.AppSize))) { Marker.Clear(serial); return name + " is already on Yuna. Nothing was changed." + Restart(d, null); }
                 Install(d, image, Flash.AppSectors);
                 return name + " is back on Yuna, and checked." + Restart(d, image);
             });
@@ -140,10 +188,8 @@ namespace JunaUpdater
         {
             return With(false, delegate(Dfu d)
             {
-                byte[] now = Backup(d);
-                bool any = Image.Inspect(now).Runnable;
-                Restart(d, null);
-                return any ? "The backup is saved in " + Backups.Folder + ". Nothing on Yuna was changed." : "There is no complete firmware on Yuna to back up. Nothing was changed.";
+                if (Backup(d, false) == null) return "There is no complete firmware on Yuna to back up. Nothing was changed. If an install was interrupted, click Update to finish it.";
+                return "The backup is saved in " + Backups.Folder + ". Nothing on Yuna was changed." + Restart(d, null);
             });
         }
         public string Settings()
@@ -158,13 +204,12 @@ namespace JunaUpdater
                 startable = info.Runnable;
                 if (!info.Runnable || !info.Menu)
                 {
-                    Restart(d, null);
-                    throw new UpdaterException("These settings need Juna. Yuna has " + info.Name + " on her now, so install Juna first with the Update button. Nothing was changed.");
+                    throw new UpdaterException("These settings need Juna. Yuna has " + info.Name + " on her now, so install Juna first with the Update button. Nothing was changed." + (info.Runnable ? Restart(d, null) : ""));
                 }
                 byte[] b1 = Read(d, Flash.Log1, Flash.Sector, 60, 80), b2;
                 b2 = Read(d, Flash.Log2, Flash.Sector, 80, 100);
                 SettingsLog s = SettingsLog.Read(b1, b2);
-                if (!ui.EditSettings(s, info.Babble)) { Restart(d, null); return "Settings were not changed."; }
+                if (!ui.EditSettings(s, info.Babble)) return "Settings were not changed." + Restart(d, null);
                 ui.Cancellable(false);
                 ui.Step("Saving the settings...");
                 uint at; bool erase;
@@ -184,21 +229,27 @@ namespace JunaUpdater
         Dfu Connect(bool changesFirmware)
         {
             ui.Cancellable(true); ui.Progress(-1);
-            bool asked = false;
+            bool asked = false; cardChecked = false;
             int missing = 0;
             while (true)
             {
                 Check();
                 List<Found> l = Loaders();
                 if (l.Count > 1) throw new UpdaterException("More than one device is in update mode. Unplug the others and try again. Nothing was changed.");
-                if (l.Count == 1) return Loader(l[0].Id);
+                if (l.Count == 1)
+                {
+                    inLoader = true; serial = l[0].Serial;
+                    if (changesFirmware && !cardChecked) ui.Log("Her card was not checked. If it has a file called YUNA.UPD, delete that file, because it can replace the new firmware.");
+                    return Loader(l[0].Id);
+                }
                 List<Found> r = Running();
                 if (r.Count == 0) asked = false;            // unplugged and back: ask her again
                 if (r.Count > 1) throw new UpdaterException("More than one Yuna is connected. Unplug the others and try again. Nothing was changed.");
                 if (r.Count == 1 && !asked)
                 {
                     asked = true; missing = 0;
-                    if (!SwitchToLoader(r[0], changesFirmware)) ui.Step("Yuna did not switch to update mode by herself. " + BootHelp);
+                    string why = SwitchToLoader(r[0], changesFirmware);
+                    if (why != null) ui.Step(why + " " + BootHelp);
                     continue;
                 }
                 if (!asked && missing == 0) ui.Step("Waiting for Yuna. Connect her to this computer with a USB-C data cable.");
@@ -209,7 +260,9 @@ namespace JunaUpdater
         }
 
         // She is running: ask her over her serial port to restart into update mode (the console's 'b' key).
-        bool SwitchToLoader(Found f, bool changesFirmware)
+        // Returns null when she did, or what went wrong.
+        bool cardChecked;
+        string SwitchToLoader(Found f, bool changesFirmware)
         {
             ui.Step("Yuna found. Switching her to update mode...");
             using (PrepareCard(changesFirmware))
@@ -221,18 +274,24 @@ namespace JunaUpdater
                         // Her start-up report ends with the list of keys. Press nothing unless it offers this one.
                         string seen = Listen(port, 10000);
                         if (!seen.Contains(DfuKey)) { port.Write('h'); seen = Listen(port, 4000); }
-                        if (!seen.Contains(DfuKey)) { ui.Log("No answer on " + f.Port + "."); return false; }
+                        if (!seen.Contains(DfuKey)) return NoSwitch;
                         Match m = Report.Match(seen);
                         if (m.Success) ui.Log("Yuna says: " + m.Groups[1].Value + " v" + m.Groups[2].Value);
                         Check();
                         port.Write('b');
                     }
                 }
+                catch (YunaConsole.OpenException e)
+                {
+                    ui.Log(f.Port + " " + e.Message);
+                    return "Yuna's serial port (" + f.Port + ") could not be opened. Another program, such as a serial monitor, may be using it. Close it, unplug Yuna and plug her in again. Or do it by hand:";
+                }
                 catch (IOException e) { ui.Log(f.Port + " " + e.Message); }
-                for (int i = 0; i < 150; i++) { Pause(200); if (Loaders().Count > 0) return true; }
-                return false;
+                for (int i = 0; i < 150; i++) { Pause(200); if (Loaders().Count > 0) return null; }
+                return NoSwitch;
             }
         }
+        const string NoSwitch = "Yuna did not switch to update mode by herself.";
         const string DfuKey = "b reboot into DFU";
         static readonly Regex Report = new Regex(@"([^\r\n]+?) v(\d+\.\d+\.\d+) \(");
         string Listen(YunaConsole p, int ms)
@@ -268,9 +327,20 @@ namespace JunaUpdater
                     throw new UpdaterException("The file YUNA.UPD on Yuna's card (" + c.Root + ") could not be renamed. Delete it yourself, then try again. Nothing on Yuna was changed.");
                 }
             }
-            while (c.Ready && !c.Lock())
-                if (!ui.Ask("Yuna's card is in use", "Something on this computer is using Yuna's card (drive " + c.Root.Substring(0, 2) + "). Let any copying finish, and close files and windows that are open on it.", "Try again", "Cancel"))
-                    throw new CancelledException();
+            cardChecked = c.Ready;
+            string drive = "drive " + c.Root.Substring(0, 2);
+            for (int tries = 1; c.Ready; tries++)
+            {
+                Card.LockResult r = c.Lock();
+                if (r == Card.LockResult.Locked) break;
+                if (r == Card.LockResult.NotAllowed)        // Windows keeps us from checking, so the person has to
+                {
+                    if (!ui.Ask("Check Yuna's card", "This program cannot see whether Yuna's card (" + drive + ") is in use. Let any copying finish and close files that are open on it. Then continue.", "Continue", "Cancel")) throw new CancelledException();
+                    break;
+                }
+                string more = tries < 3 ? "" : "\n\nIf this does not help, click Cancel, eject the drive in File Explorer, and put Yuna in update mode by hand. " + BootHelp + " Then click the button again.";
+                if (!ui.Ask("Yuna's card is in use", "Something on this computer is using Yuna's card (" + drive + "). Let any copying finish, and close files and windows that are open on it." + more, "Try again", "Cancel")) throw new CancelledException();
+            }
             return c;
         }
 
@@ -294,7 +364,8 @@ namespace JunaUpdater
                     var psi = new ProcessStartInfo(typeof(Engine).Assembly.Location, "--install-driver \"" + id + "\"") { UseShellExecute = true, Verb = "runas" };
                     using (Process p = Process.Start(psi))
                     {
-                        if (!p.WaitForExit(180000)) throw new UpdaterException("Setting up the driver took too long. Restart the computer and try again. Nothing was changed.");
+                        for (int ms = 0; ms < 180000 && !p.WaitForExit(200); ms += 200) Check();
+                        if (!p.HasExited) throw new UpdaterException("Setting up the driver took too long. Restart the computer and try again. Nothing was changed.");
                         ui.Log("Driver setup finished (" + p.ExitCode + ").");
                     }
                 }
@@ -334,34 +405,64 @@ namespace JunaUpdater
             return d.Read(at, length, delegate(int done) { ui.Progress(from + (int)((long)(to - from) * done / length)); Check(); });
         }
 
-        // Reads the firmware twice, and saves it if it is a complete one that has not been saved before.
-        byte[] Backup(Dfu d)
+        // Reads the firmware twice, and saves it if it is a complete one that has not been saved before. Null: not readable.
+        //
+        // Power lost in the middle of an erase or write can leave flash that reads differently each time, or that the chip
+        // cannot read at all. Installing over it is the cure, so an unfinished install (Marker) must not depend on reading.
+        byte[] Backup(Dfu d, bool installing)
         {
             ui.Cancellable(true);
+            string unfinished = Marker.Get(serial);
+            if (installing && unfinished == Marker.Unreadable) { ui.Log("Finishing the install that was interrupted."); return null; }
             ui.Step("Backing up the firmware that is on Yuna now...");
-            byte[] a = Read(d, Flash.Base, Flash.AppSize, 0, 50);
-            startable = Image.Inspect(a).Runnable;
-            byte[] b = Read(d, Flash.Base, Flash.AppSize, 50, 100);
-            if (!Image.Same(a, b)) throw new UpdaterException("Two readings of Yuna's firmware differ, so the backup cannot be trusted. Try another USB cable or port. Nothing was changed.");
+            byte[] a, b;
+            try
+            {
+                byte[] head = Read(d, Flash.Base, 1024, 0, 0);
+                if (Image.AllFF(head, 0, head.Length))
+                {
+                    if (!installing) return null;
+                    if (unfinished != null) { ui.Log("Finishing the install that was interrupted."); return null; }
+                    if (!ui.Ask("Is this Yuna?", "The device in update mode has no firmware that can start. That is normal only if an earlier install on Yuna was interrupted.", "Yes, continue", "Cancel")) throw new CancelledException();
+                    unfinished = ""; Marker.Set(serial, "");
+                }
+                else startable = Image.VectorsOk(head, Flash.AppSize);
+                a = Read(d, Flash.Base, Flash.AppSize, 0, 50);
+                b = Read(d, Flash.Base, Flash.AppSize, 50, 100);
+            }
+            catch (UpdaterException e)
+            {
+                if (!installing || unfinished == null) throw;
+                Marker.Set(serial, Marker.Unreadable);
+                throw new UpdaterException(e.Message + "\n\n" + Interrupted);
+            }
+            if (!Image.Same(a, b))
+            {
+                if (installing && unfinished != null) { ui.Log("The unfinished install does not read reliably. Installing over it."); return null; }
+                throw new UpdaterException("Two readings of Yuna's firmware differ, so the backup cannot be trusted. Try another USB cable or port. Nothing was changed.");
+            }
             ImageInfo i = Image.Inspect(a);
             ui.Log("On Yuna now: " + i.Name + ".");
             if (i.Kind == ImageKind.Unknown) throw new UpdaterException("The device in update mode does not have Yuna's firmware on it, so it may be something else. Unplug it if it is not Yuna. Nothing was changed.");
-            if (i.Kind == ImageKind.Blank && !ui.Ask("Is this Yuna?", "The device in update mode is empty. That is normal only if an earlier install on Yuna was interrupted.", "Yes, continue", "Cancel")) throw new CancelledException();
-            if (!i.Runnable) { ui.Log("There is nothing complete to back up."); return a; }
-            bool existed; string f = Backups.Save(a, i, out existed);
-            ui.Log((existed ? "Already backed up: " : "Backup saved and checked: ") + f);
-            return a;
+            bool existed;
+            if (i.Runnable) { string f = Backups.Save(a, i, out existed); ui.Log((existed ? "Already backed up: " : "Backup saved and checked: ") + f); return a; }
+            if (i.Kind == ImageKind.Damaged) ui.Log("This is not complete. Saved as it is, for repairs only: " + Backups.Save(a, i, out existed));
+            if (installing && unfinished == null && !ui.Ask("The firmware on Yuna is damaged", "It cannot start, and it is not an install that this program left unfinished. A copy was saved, but it cannot be used to go back. Install over it?", "Install", "Cancel")) throw new CancelledException();
+            return installing ? a : null;
         }
 
-        // The first block goes in last: until the very end an interrupted install is recognisable, and never half-runs.
+        // The first block goes in last, and only once the rest is checked: until then an interrupted install is
+        // recognisable, and never half-runs.
         void Install(Dfu d, byte[] image, int sectors)
         {
             Check();
+            Marker.Set(serial, "");                         // (fails before anything is erased, or not at all)
             ui.Cancellable(false);
-            startable = false;
+            startable = false; touched = true;
             byte[] all = Image.PadTo(image, sectors * Flash.Sector);
             for (int attempt = 1; ; attempt++)
             {
+                string wrong;
                 try
                 {
                     ui.Step("Installing. Do not unplug Yuna.");
@@ -372,14 +473,23 @@ namespace JunaUpdater
                         if (!Image.AllFF(all, at, 1024)) d.Write(Flash.Base + (uint)at, all, at, 1024);
                         ui.Progress(20 + (int)(50L * at / len));
                     }
-                    d.Write(Flash.Base, all, 0, 1024);
                     ui.Step("Checking what was written. Do not unplug Yuna.");
                     byte[] back = d.Read(Flash.Base, all.Length, delegate(int done) { ui.Progress(70 + (int)(30L * done / all.Length)); });
-                    if (Image.Same(back, all)) { ui.Log("Every byte checked."); return; }
-                    if (attempt == 3) throw new UpdaterException("The firmware on Yuna does not match after three tries. " + Interrupted);
-                    ui.Log("The check found a difference. Writing again.");
+                    bool same = Image.AllFF(back, 0, 1024);
+                    for (int i = 1024; i < all.Length && same; i++) same = back[i] == all[i];
+                    if (same)
+                    {
+                        d.Write(Flash.Base, all, 0, 1024);
+                        back = d.Read(Flash.Base, 1024, null);
+                        for (int i = 0; i < 1024 && same; i++) same = back[i] == all[i];
+                    }
+                    if (same) { Marker.Clear(serial); ui.Log("Every byte checked."); return; }
+                    wrong = "The firmware on Yuna does not match what was sent.";
                 }
                 catch (LostException e) { throw new UpdaterException(e.Message + "\n\n" + Interrupted); }
+                catch (UpdaterException e) { wrong = e.Message; }
+                if (attempt == 3) throw new UpdaterException(wrong + " Three tries failed.\n\n" + Interrupted);
+                ui.Log(wrong + " Trying again.");
             }
         }
         const string Interrupted = "The install did not finish, so Yuna will not start yet. This can be fixed, because her update mode cannot be overwritten. " + BootHelp + " Then click the same button again.";
@@ -388,7 +498,7 @@ namespace JunaUpdater
         string Restart(Dfu d, byte[] image)
         {
             ui.Cancellable(false);
-            startable = false;
+            startable = false; inLoader = false;
             ui.Step("Restarting Yuna..."); ui.Progress(-1);
             try { d.Leave(); } catch (UpdaterException) { }
             d.Dispose();

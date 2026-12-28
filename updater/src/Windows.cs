@@ -51,6 +51,7 @@ namespace JunaUpdater
         [DllImport(S, SetLastError = true)] public static extern SafeRegistryHandle SetupDiOpenDevRegKey(IntPtr set, ref DevInfo d, int scope, int profile, int type, int access);
         [DllImport(S, CharSet = CharSet.Unicode, SetLastError = true)] public static extern SafeRegistryHandle SetupDiCreateDevRegKey(IntPtr set, ref DevInfo d, int scope, int profile, int type, IntPtr inf, string section);
         [DllImport(S, CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool SetupDiGetDeviceRegistryProperty(IntPtr set, ref DevInfo d, int prop, out int type, byte[] buf, int size, out int need);
+        [DllImport(S, CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool SetupDiSetDeviceRegistryProperty(IntPtr set, ref DevInfo d, int prop, byte[] buf, int size);
         [DllImport(S, SetLastError = true)] public static extern bool SetupDiEnumDeviceInterfaces(IntPtr set, ref DevInfo d, ref Guid cls, int i, ref IfaceData data);
         [DllImport(S, CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool SetupDiGetDeviceInterfaceDetail(IntPtr set, ref IfaceData data, IntPtr detail, int size, out int need, IntPtr dev);
         [DllImport(S, CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool SetupDiGetDeviceInstallParams(IntPtr set, ref DevInfo d, ref InstallParams p);
@@ -133,11 +134,12 @@ namespace JunaUpdater
     // which is exactly what happens here.)
     sealed class YunaConsole : IDisposable
     {
+        public sealed class OpenException : IOException { public OpenException(string m) : base(m) { } }
         readonly SafeFileHandle h;
         public YunaConsole(string port)
         {
             h = Native.CreateFile("\\\\.\\" + port, 0xC0000000, 0, IntPtr.Zero, 3, 0, IntPtr.Zero);
-            if (h.IsInvalid) throw new IOException("could not be opened (Windows error " + Marshal.GetLastWin32Error() + ").");
+            if (h.IsInvalid) throw new OpenException("could not be opened (Windows error " + Marshal.GetLastWin32Error() + ").");
             var dcb = new byte[28]; dcb[0] = 28;
             if (!Native.BuildCommDCB("baud=115200 parity=N data=8 stop=1 dtr=on rts=on", dcb) || !Native.SetCommState(h, dcb)
                 || !Native.SetCommTimeouts(h, new[] { 20, 0, 100, 0, 2000 }) || !Native.EscapeCommFunction(h, 5))
@@ -274,6 +276,15 @@ namespace JunaUpdater
                     Check(k != null, "device key");
                     k.SetValue("DeviceInterfaceGUIDs", new[] { OurGuid.ToString("B").ToUpperInvariant() }, RegistryValueKind.MultiString);
                 }
+                // A driver of another kind (ST's DfuSe, libusb) puts the device in another class, and Windows only offers drivers
+                // of the device's own class. Move it to the class of winusb.inf.
+                var usbDevice = new Guid("88BAE032-5A81-49F0-BC3D-A4FF138216D6");
+                if (d.Class != Guid.Empty && d.Class != usbDevice)
+                {
+                    byte[] g = Encoding.Unicode.GetBytes(usbDevice.ToString("B").ToUpperInvariant() + "\0");
+                    Check(Native.SetupDiSetDeviceRegistryProperty(set, ref d, 8, g, g.Length), "device class");
+                    d.Class = usbDevice;
+                }
                 var p = new Native.InstallParams(); p.cbSize = Marshal.SizeOf(typeof(Native.InstallParams));
                 Check(Native.SetupDiGetDeviceInstallParams(set, ref d, ref p), "install parameters");
                 p.Flags |= 0x00010000;                      // DI_ENUMSINGLEINF: look in this one file
@@ -351,22 +362,23 @@ namespace JunaUpdater
         public bool Ready { get { try { return new DriveInfo(Root).IsReady; } catch (IOException) { return false; } } }
 
         // Everything written, and nothing can write until Dispose: safe to restart her.
-        public bool Lock()
+        public enum LockResult { Locked, InUse, NotAllowed }
+        public LockResult Lock()
         {
             SafeFileHandle h = Native.CreateFile("\\\\.\\" + Root.Substring(0, 2), 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
-            if (h.IsInvalid) return false;
+            if (h.IsInvalid) return Marshal.GetLastWin32Error() == 32 ? LockResult.InUse : LockResult.NotAllowed;
             int got;
             for (int i = 0; i < 10; i++)
             {
                 if (Native.DeviceIoControl(h, 0x90018, null, 0, null, 0, out got, IntPtr.Zero))
                 {
                     Native.DeviceIoControl(h, 0x90020, null, 0, null, 0, out got, IntPtr.Zero);     // dismount
-                    locked = h; return true;
+                    locked = h; return LockResult.Locked;
                 }
                 System.Threading.Thread.Sleep(400);
             }
             h.Dispose();
-            return false;
+            return LockResult.InUse;
         }
         public void Dispose() { if (locked != null) { locked.Dispose(); locked = null; } }
     }

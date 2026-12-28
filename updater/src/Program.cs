@@ -22,6 +22,7 @@ namespace JunaUpdater
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             if (!Environment.Is64BitProcess) { MessageBox.Show("Juna Updater needs a 64-bit version of Windows 10 or 11.", "Juna Updater"); return 1; }
+            Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { MessageBox.Show("Something unexpected went wrong: " + e.Exception.Message, "Juna Updater", MessageBoxButtons.OK, MessageBoxIcon.Error); };
             bool first;
             using (var only = new Mutex(true, "Local\\JunaUpdater", out first))
             {

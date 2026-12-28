@@ -35,7 +35,7 @@ namespace JunaUpdater
                     case ImageKind.Maker: return "Yuna " + Version + " (the maker's firmware)";
                     case ImageKind.Modified: return Babble ? "Juna with Babble" : Menu ? "Juna" : "a modified Yuna " + Version;
                     case ImageKind.Blank: return "nothing (empty)";
-                    case ImageKind.Damaged: return "an unfinished install";
+                    case ImageKind.Damaged: return "firmware that is not complete";
                     default: return "something that is not Yuna firmware";
                 }
             }
@@ -68,12 +68,13 @@ namespace JunaUpdater
         }
 
         // The first two words of a runnable image: a stack in RAM and an entry point inside the firmware area.
-        static bool VectorsOk(byte[] d)
+        static bool VectorsOk(byte[] d) { return VectorsOk(d, Math.Min(d.Length, Flash.AppSize)); }
+        public static bool VectorsOk(byte[] d, int size)
         {
             if (d.Length < 1024) return false;
             uint sp = U32(d, 0), pc = U32(d, 4);
             bool ram = (sp > 0x20000000 && sp <= 0x20020000) || (sp > 0x24000000 && sp <= 0x24080000) || (sp > 0x30000000 && sp <= 0x30048000);
-            return ram && (sp & 3) == 0 && (pc & 1) == 1 && pc > Flash.Base && pc < Flash.Base + (uint)Math.Min(d.Length, Flash.AppSize);
+            return ram && (sp & 3) == 0 && (pc & 1) == 1 && pc > Flash.Base && pc < Flash.Base + (uint)size;
         }
 
         public static ImageInfo Inspect(byte[] d)
